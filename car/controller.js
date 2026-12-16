@@ -1,8 +1,9 @@
 'use strict';
 const X2=require('./x2.js');
 const {sin,cos,atan,sqrt,abs,round,hypot,min,max}=Math;
-const {WB,TRACK,TYRE,LIDAR,TAU,DEG,RMIN,YAWSTEP,STEP,RANGE,clamp,distance,
+const {WB,LIDAR,DEG,RMIN,YAWSTEP,STEP,RANGE,clamp,distance,
  offset,predict,SIDE,key,xy,valid,ARRIVAL_RADIUS}=require('./geometry.js');
+const {Tracker}=require('./motion.js');
 const {plan}=require('./planner.js');
 const {ScanTracker,usableRange,ranges}=require('./fusion.js');
 
@@ -20,7 +21,8 @@ function mapChanged(a,b){
 }
 function validate(s){
  if(!s||Object.keys(s).some(k=>!['time','ticks','gyroZ','rangeMM','rgba'].includes(k)))return false;
- return Number.isFinite(s.time)&&Number.isSafeInteger(s.ticks)&&Number.isFinite(s.gyroZ)&&
+ return Number.isFinite(s.time)&&(s.ticks==null||Number.isSafeInteger(s.ticks))&&
+  (s.gyroZ==null||Number.isFinite(s.gyroZ))&&
   (!('rangeMM'in s)||(s.rangeMM instanceof Uint16Array&&s.rangeMM.length===X2.count))&&
   (!('rgba'in s)||(s.rgba instanceof Uint8ClampedArray&&s.rgba.length===512*210*4));
 }
@@ -38,7 +40,7 @@ class Brain{
  reset(){
   for(let [k,c] of this.cells)if(!c.keep)this.cells.delete(k);else{c.last=0;c.miss=0}
   this.p=[0,0,0];this.path=[];this.trail=[[0,0,0]];this.goal=null;
-  this.odometer=[0,0,0];this.history=[];this.tracker=new ScanTracker();
+  this.motion=new Tracker();this.odometer=this.motion.pose;this.history=[];this.tracker=new ScanTracker();
   this.free=new Uint8Array(SIDE*SIDE);
   this.radius=RMIN;this.arc=STEP;
   this.trim=0;this.demand=0;this.responseTime=0;this.saturated=0;
@@ -69,30 +71,31 @@ class Brain{
   }
   this.redraw=true;
  }
- integrate(s){
+ integrate(s,cloud){
+  if(this.last!==null&&s.time<=this.last){this.fault=true;return}
+  const m=this.motion;
+  m.update(s,cloud);
+  const [x,y,a]=m.pose;
+  this.p=[this.p[0]+(x-this.odometer[0]),this.p[1]+(y-this.odometer[1]),a];
+  this.odometer=m.pose;this.travel=m.travel;this.v=m.speed;this.yaw=m.yaw;
+  this.ticks=m.encoder?.ticks??null;
   if(this.last!==null){
    const dt=s.time-this.last;
-   if(dt<=0||dt>.15){this.fault=true;return}
-   const a=s.gyroZ*dt;
-   const ds=(s.ticks-this.ticks)*TAU*TYRE/1024+a*TRACK/2;
-   this.p=predict(this.p,ds,a);this.travel+=abs(ds);this.v=ds/dt;
-   // This continuous encoder and gyro estimate also supplies intra-sweep motion.
-   this.odometer=predict(this.odometer,ds,a);
    // Compare achieved curvature to the previous requested curvature. Both
    // yaw and speed change sign when reversing. Ignore slow and braking samples.
-   if(!this.manual&&abs(this.v)>.16&&this.command.speed*this.v>0){
+   if(m.ready&&!this.manual&&abs(this.v)>.16&&this.command.speed*this.v>0){
     this.responseTime+=dt;
     if(this.responseTime>.08){
-     const measured=atan(WB*s.gyroZ/this.v);
+     const measured=atan(WB*this.yaw/this.v);
      const error=clamp(this.demand-measured,-.13,.13);
      if(abs(this.command.steer)<.499||this.command.steer*error<0)
       this.trim=clamp(this.trim+3.8*error*dt,-.115,.115);
     }
    }else this.responseTime=0;
    // Sustained understeer at full lock means future paths need wider bends.
-   // Only measured turn rate and encoder speed set this flag, never a rig preset.
+   // Use only the selected turn rate and speed.
    const full=abs(this.command.steer)>.48&&abs(this.v)>.30&&this.responseTime>.12;
-   if(full&&this.command.steer*s.gyroZ*this.v>0&&abs(this.v)>.68*abs(s.gyroZ))
+   if(full&&this.command.steer*this.yaw*this.v>0&&abs(this.v)>.68*abs(this.yaw))
     this.saturated++;
    else this.saturated=0;
    if(this.saturated>=6&&this.radius===RMIN){
@@ -103,7 +106,8 @@ class Brain{
     this.trail.push(this.p.slice());if(this.trail.length>1200)this.trail.shift();
    }
   }
-  this.ticks=s.ticks;this.last=s.time;this.yaw=s.gyroZ;
+  this.last=s.time;
+  if(!m.encoder||!m.gyro){this.history=[];return}
   this.history.push({time:s.time,pose:this.odometer});
   while(this.history.length>2&&this.history[1].time<=s.time-1/X2.hz)this.history.shift();
  }
@@ -141,11 +145,8 @@ class Brain{
   for(const k of this.cells.keys())for(const f of mask)this.grid[k+f]=1;
  }
  observe(mm,t){
-  let usable=0;
-  for(const d of mm)if(d>=X2.minMM&&d<=X2.maxMM)usable++;
-  if(usable<.75*X2.count)return;
   const r=this.tracker;
-  this.p=r.update(mm,this.p,t,this.history);
+  this.p=r.update(mm,this.p,t,this.history,this.history.length>1);
   // Hits and free traversals are each counted at most once per cell per scan.
   const hit=new Map(),free=this.free,cloud=[],origin=offset(this.p,LIDAR);
   const c=cos(this.p[2]),s=sin(this.p[2]);
@@ -219,7 +220,7 @@ class Brain{
     else if(cell.nx!==undefined){
      // A grazing ray can cross a corner of the cell without crossing the
      // surface. Do not count a miss within 10 degrees of its tangent.
-     const [x,y]=xy(k),dx=x-origin[0],dy=y-origin[1];
+     const [x,y]=cell.surface,dx=x-origin[0],dy=y-origin[1];
      if(abs(dx*cell.nx+dy*cell.ny)>=minIncidence*hypot(dx,dy))cell.miss++;
     }else cell.miss++;
    }
@@ -306,20 +307,36 @@ class Brain{
  }
  sense(s){
   if(!validate(s))this.fault=true;
-  if(!this.fault)this.integrate(s);
+  let cloud;
+  if(!this.fault&&s.rangeMM){
+   let usable=0;
+   cloud=[];
+   for(let i=0;i<X2.count;i++){
+    const mm=s.rangeMM[i];
+    if(mm>=X2.minMM&&mm<=X2.maxMM)usable++;
+    if(usableRange(mm))cloud.push([ranges[mm]*cos(i*X2.step),ranges[mm]*sin(i*X2.step)]);
+   }
+   if(usable<.75*X2.count)cloud=undefined;
+  }
+  if(!this.fault)this.integrate(s,cloud);
   if(this.fault){this.status='Sensor fault';return this.command=stop()}
   if(s.rgba){
    // Optical diagnostic only. No synthetic masks or identity information.
    let v=0;for(let i=0;i<s.rgba.length;i+=64)v+=s.rgba[i]*.21+s.rgba[i+1]*.72+s.rgba[i+2]*.07;
    this.luma=round(v*64/s.rgba.length);
   }
-  if(s.rangeMM)this.observe(s.rangeMM,s.time);
+  if(cloud&&(this.motion.ready||!this.scans))this.observe(s.rangeMM,s.time);
   if(s.time-this.scanTime>.32){
    if(this.status!=='LiDAR timeout')this.redraw=true;
    this.tracker.reference=null;this.trim=0;
    this.status='LiDAR timeout';this.search=null;this.waiting=null;this.path=[];this.needPlan=!!this.goal;
    return this.command=stop();
   }
+  if(!this.motion.ready){
+   this.status='Waiting for motion';this.path=[];this.search=null;this.needPlan=!!this.goal;
+   return this.command=stop();
+  }
+  if(this.status==='Waiting for motion'||this.status==='LiDAR timeout')this.status='Ready';
   if(this.stalled>.45){this.path=[];this.search=null;this.status='Motion stalled';this.goal=null;this.redraw=true;return this.command=stop()}
   return this.command=this.follow();
  }
@@ -331,7 +348,7 @@ class Brain{
  // The display can read a complete frame without consuming another caller's map update.
  snapshot(full=true,measured=false){
   let data={cmd:this.command,status:this.status,est:this.p,v:this.v,ticks:this.ticks,yaw:this.yaw,
-   odometer:this.odometer,radius:this.radius,trim:this.trim,corrections:this.tracker.corrections,
+   sources:this.motion.sources,odometer:this.odometer,radius:this.radius,trim:this.trim,corrections:this.tracker.corrections,
    matches:this.tracker.matches,shift:this.tracker.lastShift,
    travel:this.travel,front:this.front,plans:this.plans,scans:this.scans,cleared:this.cleared,
    age:this.last-this.scanTime,light:this.luma,goal:this.goal,manual:this.manual};

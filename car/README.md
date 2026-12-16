@@ -5,7 +5,7 @@ The `car/` folder runs from live inputs only. Keep the folder together when copy
 ## Raspberry Pi monitor
 
 1. Extract the project to a new folder. Open `car/` and double-click **Start Car Monitor**. If prompted, choose **Execute** or **Allow Launching**.
-2. With a running controller on port 8080, the launcher opens its map and telemetry. Otherwise it opens **Car Monitor.html** for direct USB input. You can also open that file directly in Chromium.
+2. With a running controller on port 8080, the launcher opens its map and telemetry. Otherwise it starts a local Python 3 helper for optional Pi sensors and opens the USB viewer in Chromium. The helper needs no extra packages. Opening **Car Monitor.html** directly, or running without Python, gives LiDAR-only input.
 3. For direct input, leave **YDLIDAR X2** selected or switch to **RPLIDAR A1M8**. Click **Connect**, then choose the scanner's USB adapter in the browser prompt. The monitor displays the first complete turn it receives.
 4. Use **Disconnect** to stop the scanner and release the port before switching models or closing the window with **Alt+F4**.
 
@@ -18,15 +18,43 @@ This view needs Chromium with [Web Serial](https://developer.chrome.com/docs/cap
 | YDLIDAR X2 (default) | Uses the [X2 serial settings](https://github.com/YDLIDAR/ydlidar_ros2_driver/blob/master/params/X2.yaml) at 115200 baud and checks the [packet checksum](https://github.com/YDLIDAR/YDLidar-SDK/blob/master/doc/YDLidar-SDK-Communication-Protocol.md). No scan command is sent. |
 | RPLIDAR A1M8 | Uses the standard SLAMTEC USB adapter at [115200 baud](https://github.com/Slamtec/sllidar_ros2/blob/main/launch/sllidar_a1_launch.py), [controls the scanner motor with DTR](https://github.com/Slamtec/rplidar_sdk/blob/master/sdk/src/sl_lidar_driver.cpp#L905-L916) and requests [standard SCAN packets](https://bucket.download.slamtec.com/f010c72be308cdc618e91746d643278185ed02b2/LR001_SLAMTEC_rplidar_protocol_v2.2_en.pdf#page=16). |
 
-Point the scanner's zero bearing forward. It points right on the map and up on the sweep. Only the latest turn is shown. Readings disappear after 320 ms without a fresh sweep. **Sensor inputs** shows the raw angles and distances from the last complete turn.
+Point the scanner's zero bearing forward. It starts facing right on the map and always points up on the sweep. The map shows the latest turn and a blue trail of estimated motion since connection. Scan returns disappear after 320 ms without a fresh sweep. **Sensor inputs** shows the last complete turn and live motion inputs.
 
 If the map stays empty, wait a few seconds for the connection message. For **No USB data**, check scanner power, the data cable and the selected port. If bytes arrive without scans, disconnect and check the model and port. If the A1M8 replies without completing a turn, check that its head is spinning.
 
 If the browser cannot open the port, check that the Pi user has serial access and that no other program owns the device. If the scanner is already in use by the controller, open [its monitor](http://127.0.0.1:8080) instead. The shortcut uses `curl` to find it.
 
+### Automatic motion sources
+
+The **Rotation** and **Travel** labels show the active inputs. There is no mode switch.
+
+| Available inputs | Rotation | Travel and speed |
+|---|---|---|
+| LiDAR | LiDAR | LiDAR |
+| LiDAR and encoder | LiDAR | Encoder |
+| LiDAR and gyro | Gyro | LiDAR |
+| All three | Gyro | Encoder |
+
+`motion.js` compares consecutive sweeps to estimate only the missing parts of motion. With a gyro it holds the measured turn fixed. With a wheel encoder it uses the measured wheel arc, accounting for the left wheel's offset during a turn. With both, it skips LiDAR motion estimation entirely. The controller can still align map positions for wheel slip without changing the heading, speed or travel.
+
+Start in a room with visible corners. Slowly push the car forward, then turn it. Watch the heading, speed and trail. LiDAR estimates need at least two overlapping turns and can drift, particularly around moving objects or in long, uniform corridors. A dash means no reliable source. The controller requests zero motion while an estimate is unavailable. The USB viewer shows the scan even when it cannot estimate motion.
+
+### One AS5600 encoder on the Pi
+
+1. Mount a [diametrically magnetized magnet](https://look.ams-osram.com/m/3ac60b27c91075b5/original/AS5600-FS000133-2-00.pdf#page=3) on the left rear wheel shaft, centred over the stationary sensor. The defaults assume one magnet turn per wheel turn, 108 mm wheel diameter, 235 mm rear track and a scanner 188 mm ahead of the rear axle. Check the dimensions in `motion.js` against your car.
+2. Power down first. On a [Pi 40-pin header](https://pinout.xyz/pinout/i2c), connect SDA to physical pin 3 (GPIO 2), SCL to pin 5 (GPIO 3), and GND to pin 6. Use pin 1 for 3.3 V only if the breakout accepts that supply. Verify the board's labels and pull-ups before connecting. [Pi GPIO uses 3.3 V](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#gpio). Keep 5 V off SDA and SCL.
+3. [Enable I²C](https://www.raspberrypi.com/documentation/computers/configuration.html#i2c) and make sure your user can access `/dev/i2c-1`. Use one standard AS5600 at address `0x36`. Two chips with that address would need separate buses or a multiplexer. The helper reads one.
+4. Double-click **Start Car Monitor**. Open **Sensor inputs** (the pulse icon). Check for **AS5600 Ready** and slowly turn the wheel forward. One turn should add about 1,024 ticks. If the count decreases, set `ENCODER_DIRECTION = -1` in `monitor/pi.py` and relaunch. For gearing, set `TURNS_PER_WHEEL` to the number of magnet turns per wheel turn.
+
+The helper checks the [AS5600 magnet status and 12-bit raw angle](https://www.mouser.com/pdfdocs/AMS_AS5600_Datasheet_EN.PDF#page=18), tracks wraparound and rebases after disconnects. A missing, weak or strong magnet relinquishes travel to LiDAR. The sensor must turn less than half a revolution between successful reads to resolve direction. Test at low speed with the drive disabled.
+
+### Optional gyro
+
+The launcher looks for a [Linux IIO angular velocity channel](https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-bus-iio) with `in_anglvel_z_raw` and a scale under `/sys/bus/iio/devices/`. The gyro needs a working kernel driver. Mount the Z axis upright. Confirm zero rate at rest and a positive rate turning left. Adjust `GYRO_BIAS` and `GYRO_DIRECTION` in `monitor/pi.py` if needed. Other gyro drivers can supply `gyroZ` directly to the controller.
+
 ### Controller input
 
-To show motion, a persistent map, route or camera, attach the monitor to your Node.js 18+ driver. Start it once with the **same** `car` that receives your measured samples and goals. The driver must supply the encoder, gyro and any scan or camera data. The direct USB viewer does not feed the planner.
+For a persistent map, route or camera, attach the monitor to your Node.js 18+ driver. Start it once with the **same** `car` that receives your measured samples and goals. Your driver supplies scans and any optional hardware readings. The direct USB viewer does not feed the planner. Both USB scanners work in the viewer. The controller expects the calibrated X2 scan format below.
 
 ```js
 const {createCar} = require('./index.js');
@@ -44,13 +72,13 @@ Use **Overview** to fit the route and observations or **Follow** to centre on th
 
 ## Measurement contract
 
-Call `sense(sample)` for each motion sample, normally at 60 Hz. Include an optional field only when a fresh measurement arrives. Do not include scene data. A sensor fault latches until restart.
+Call `sense(sample)` with a fresh sweep or motion measurement. A LiDAR-only driver can send just `{time, rangeMM}` each turn. Send motion samples as they arrive, normally at 60 Hz. Omit a field between updates. Zero is a valid reading. Send `null` for a disconnected encoder or gyro, or let it expire after 250 ms. The next usable scan can take over that channel. A returning encoder starts from a fresh baseline. Check `report().sources` for the active providers. A malformed packet or non-increasing timestamp latches a fault until restart.
 
 | Input | Meaning |
 |---|---|
-| `time` | Monotonic seconds, with successive updates at most 0.15 s apart |
-| `ticks` | Signed cumulative left rear encoder count, 1,024 counts per turn |
-| `gyroZ` | Yaw rate in rad/s, positive left |
+| `time` | Strictly increasing seconds on a shared monotonic clock |
+| `ticks` | Optional signed cumulative left rear encoder count, 1,024 counts per turn |
+| `gyroZ` | Optional yaw rate in rad/s, positive left |
 | `rangeMM` | Optional `Uint16Array(500)`, one X2 sweep at 6 Hz, forward first and clockwise. Zero means no return and 8000 means saturated. |
 | `rgba` | Optional `Uint8ClampedArray(512 * 210 * 4)` for brightness measurement |
 

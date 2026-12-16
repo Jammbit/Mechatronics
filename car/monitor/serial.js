@@ -76,29 +76,47 @@ function rplidarDecoder(onScan,onDescriptor=()=>{}){
  };
 }
 
-// Direct USB display uses scanner-relative coordinates. Never infer vehicle
-// motion or accumulate a world map from range samples alone.
+// Keep the raw sweep for inspection. Project just that sweep and a bounded
+// trail into the launch frame, without sending any vehicle commands.
+const odometry=typeof module!=='undefined'?require('../motion.js'):Motion;
 function scannerFeed(model='X2'){
  const inRange=model==='A1M8'?mm=>mm>=150&&mm<=12000:mm=>mm>=120&&mm<8000;
- let scan=null,scans=0,cloud=[],front=null;
- function receive(points){
-  scan={time:performance.now()/1000,points};
-  scans++;cloud=[];front=null;
+ const tracker=new odometry.Tracker(),trail=[],now=()=>performance.now()/1000;
+ let scan=null,scans=0,cloud=[],front=null,est=[0,0,0],hardware=null;
+ function motion(sample,time=now()){
+  hardware=sample;
+  tracker.update({time,ticks:sample.ticks,gyroZ:sample.gyroZ});
+ }
+ function receive(points,time=now()){
+  scan={time,points};
+  scans++;front=null;
+  const local=[];
   for(const [angle,mm] of points){
    if(!inRange(mm))continue;
    const d=mm/1000,a=-angle*Math.PI/180;
-   cloud.push([d*Math.cos(a),d*Math.sin(a),d]);
+   local.push([d*Math.cos(a),d*Math.sin(a),d]);
    if(angle<=12||angle>=348)front=Math.min(front??Infinity,d);
   }
+  tracker.update({time},local);
+  const [x,y,a]=tracker.pose,c=Math.cos(a),s=Math.sin(a);
+  est=[x+(c-1)*odometry.LIDAR,y+s*odometry.LIDAR,a];
+  cloud=local.map(([u,v,d])=>[est[0]+c*u-s*v,est[1]+s*u+c*v,d]);
+  const last=trail.at(-1);
+  if(!last||tracker.ready&&Math.hypot(est[0]-last[0],est[1]-last[1])>.035){
+   trail.push(est);if(trail.length>1200)trail.shift();
+  }
  }
- function telemetry(){
-  const age=scan?performance.now()-1000*scan.time:null;
+ function telemetry(time=now()){
+  const age=scan?(time-scan.time)*1000:null;
   const current=age!==null&&age<=320?cloud:[];
-  return {local:true,model,est:[0,0,0],origin:[0,0],cellSize:.1,scans,front:current.length?front:null,
-   cloud:current,recent:current,learned:[],points:[],path:[],trail:[],
+  const sources=tracker.sourcesAt(time);
+  return {local:true,model,est,origin:est.slice(0,2),cellSize:.1,scans,front:current.length?front:null,
+   sources,travel:tracker.travel,v:sources.travel?tracker.speed:undefined,yaw:sources.rotation?tracker.yaw:undefined,
+   ticks:sources.travel==='encoder'?tracker.encoder.ticks:undefined,hardware,
+   cloud:current,recent:current,learned:[],points:[],path:[],trail,
    sampleAgeMs:age,age:0,cameraId:null};
  }
- return {receive,telemetry,sensors:()=>({motion:null,scan,cameraTime:null})};
+ return {receive,motion,telemetry,sensors:()=>({motion:hardware,scan,cameraTime:null})};
 }
 
 async function readScanner(port,model,receive,report,signal){

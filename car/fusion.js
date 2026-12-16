@@ -66,20 +66,20 @@ class ScanTracker{
    this.indices[bearingBin(this.x[i],this.y[i])]=i;
   }
  }
- update(mm,pose,t,history){
+ update(mm,pose,t,history,correctPosition=true){
   this.project(mm,t,history);
   this.lastShift=0;this.headingShift=0;this.matches=0;
   const ref=this.reference;
-  if(ref&&t-ref.t>0&&t-ref.t<=.32){
+  if(correctPosition&&ref&&t-ref.t>0&&t-ref.t<=.32){
    const c=cos(ref.yaw),s=sin(ref.yaw),dx=pose[0]-ref.origin[0],dy=pose[1]-ref.origin[1];
    const tx=dx*c+dy*s,ty=-dx*s+dy*c,angle=pose[2]-ref.yaw;
    if(abs(tx+LIDAR)+abs(ty)+abs(angle)>.0005){
     const shift=this.fit(mm,tx,ty,angle);
     if(shift){
-     const [x,y,a]=shift;
-     pose=[pose[0]+x*c-y*s,pose[1]+x*s+y*c,pose[2]+a];
-     this.lastShift=hypot(x,y);this.headingShift=a;
-     if(this.lastShift>.0003||abs(a)>.0003)this.corrections++;
+     const [x,y]=shift;
+     pose=[pose[0]+x*c-y*s,pose[1]+x*s+y*c,pose[2]];
+     this.lastShift=hypot(x,y);
+     if(this.lastShift>.0003)this.corrections++;
     }
    }
   }
@@ -87,11 +87,10 @@ class ScanTracker{
   return pose;
  }
  fit(mm,tx,ty,angle){
-  // Project every other return into the previous scanner frame. Linearize
-  // point-to-line residuals about encoder + gyro odometry. Solve for a small
-  // translation and rotation about the rear axle, with a strong gyro prior.
+  // Correct only the map position for slip. The heading stays fixed, and
+  // this offset never feeds into speed or wheel travel.
   const c=cos(angle),s=sin(angle);
-  let xx=0,xy=0,yy=0,xa=0,ya=0,aa=0,bx=0,by=0,ba=0;
+  let xx=0,xy=0,yy=0,bx=0,by=0;
   for(let i=0;i<beams;i+=2){
    if(!usableRange(mm[i]))continue;
    const u=LIDAR+this.px[i],v=this.py[i];
@@ -101,22 +100,19 @@ class ScanTracker{
    const nx=this.nx[j],ny=this.ny[j];
    const ex=this.x[j]-x,ey=this.y[j]-y,e=nx*ex+ny*ey;
    if(ex*ex+ey*ey>.0121||abs(e)>.065)continue;
-   const w=1/(1+(e/.025)**2),na=rx*ny-ry*nx;
+   const w=1/(1+(e/.025)**2);
    xx+=w*nx*nx;xy+=w*nx*ny;yy+=w*ny*ny;
-   xa+=w*nx*na;ya+=w*ny*na;aa+=w*na*na;
-   bx+=w*nx*e;by+=w*ny*e;ba+=w*na*e;
+   bx+=w*nx*e;by+=w*ny*e;
    this.matches++;
   }
   // A single flat wall cannot constrain travel along it. Keep the motion
   // estimate unchanged if coverage is poor or the fit is implausibly large.
   if(this.matches<20||xx+yy<14||xx*yy-xy*xy<.014*(xx+yy)**2)return null;
-  xx+=.6;yy+=.6;aa+=50;
+  xx+=.6;yy+=.6;
   const det=xx*yy-xy*xy;
   const px=(yy*bx-xy*by)/det,py=(xx*by-xy*bx)/det;
-  const ux=(yy*xa-xy*ya)/det,uy=(xx*ya-xy*xa)/det;
-  const a=(ba-px*xa-py*ya)/(aa-ux*xa-uy*ya),x=px-ux*a,y=py-uy*a;
-  if(x*x+y*y>.05*.05||abs(a)>.008)return null;
-  return [x,y,a];
+  if(px*px+py*py>.05*.05)return null;
+  return [px,py];
  }
 }
 

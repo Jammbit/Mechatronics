@@ -62,7 +62,9 @@ main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);f
 #driveMode {font-size:.9em;border-left:1px solid #475561;padding-left:.7em;color:var(--sub)}
 #coords {position:absolute;right:var(--edge);bottom:var(--edge);background:#0c151de6;padding:.2rem;white-space:pre}
 #notice {bottom:var(--edge);left:50%;transform:translateX(-50%);color:#ffc691;width:max-content;max-width:90%;text-align:center}
-body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route,.local #trail,.local .legend span:not(:first-child),.local .metrics>div:not(:first-child):not(.usbOnly){display:none}
+body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route,.local .legend span:not(:first-child):not(:nth-child(4)){display:none}
+.sources {display:flex;justify-content:space-between;color:var(--sub);font-size:.84rem;gap:.4rem;padding-top:.6rem;margin-top:.6rem;border-top:1px solid var(--line)}
+.sources b {color:var(--sea);font-weight:600}
 .local .metrics {grid-template-columns:repeat(3,1fr)}
 .local .preview {display:flex}
 .local aside {grid-template-rows:minmax(0,1fr) auto}
@@ -133,7 +135,9 @@ dialog p {color:#c8d5df}
  section {padding:var(--gap) var(--edge)}
 }
 @media(max-width:740px) {
- .local .metrics {grid-template-columns:auto}
+ .local .metrics {grid-template-columns:repeat(2,1fr)}
+ .sources {font-size:.8rem}
+ .sources b {display:block}
  :root {--edge:7px;--gap:5px}
  header {height:43px;gap:.35rem}
  main {grid-template-columns:minmax(0,1fr) 30vw}
@@ -157,6 +161,8 @@ dialog p {color:#c8d5df}
  h2 {font-size:.96rem}
 }
 @media(max-height:390px) {
+ .local .metrics {row-gap:3px}
+ .sources {margin-top:.35rem;padding-top:.35rem}
  .memory,.preview {display:none}
  aside {grid-template-rows:auto 1fr}
  #history {height:5.5vh}
@@ -164,6 +170,7 @@ dialog p {color:#c8d5df}
 }
 @media(orientation:portrait) {
  main {grid-template-columns:100%;grid-template-rows:minmax(0,1fr) min(33vh,340px)}
+ .local main {grid-template-rows:minmax(0,1fr) clamp(182px,33vh,340px)}
  aside {grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(0,1fr);border:0}
  .preview {grid-row:span 2}
  .memory {display:none}
@@ -253,7 +260,7 @@ dialog p {color:#c8d5df}
    <div id="gauges">
     <div class="card">
      <div class="row"><b>Speed</b><output><span id="speed">—</span> m/s</output></div>
-     <canvas id="history" aria-label="Recent encoder speed"></canvas>
+     <canvas id="history" aria-label="Recent speed"></canvas>
     </div>
     <div class="card">
      <div class="row"><b>Steer target</b><output id="steer">—</output></div>
@@ -265,14 +272,16 @@ dialog p {color:#c8d5df}
    <div class="row"><h2>Telemetry</h2><output id="scaninfo"></output></div>
    <div class="metrics">
     <div><small>Front range</small><b id="front">—</b> m</div>
-    <div><small>Gyro Z</small><b id="gyro">—</b> °/s</div>
+    <div class="driverOnly"><small>Turn rate</small><b id="gyro">—</b> °/s</div>
+    <div class="usbOnly"><small>Speed</small><b id="usbSpeed">—</b> m/s</div>
     <div><small>Travel</small><b id="travel">—</b> m</div>
     <div><small>Heading</small><b id="heading">—</b></div>
-    <div><small>To goal</small><b id="goal">—</b> m</div>
-    <div><small>Encoder ticks</small><b id="encoder">—</b></div>
+    <div class="driverOnly"><small>To goal</small><b id="goal">—</b> m</div>
+    <div class="driverOnly"><small>Encoder ticks</small><b id="encoder">—</b></div>
     <div class="usbOnly"><small>Valid returns</small><b id="returns">—</b></div>
     <div class="usbOnly"><small>Scan age</small><b id="usbAge">—</b> ms</div>
    </div>
+   <div class="sources"><div>Rotation <b id="rotationSource">—</b></div><div>Travel <b id="travelSource">—</b></div></div>
   </section>
   <section class="memory">
    <div class="row"><h2>Map memory</h2><output id="known"></output></div>
@@ -287,13 +296,13 @@ dialog p {color:#c8d5df}
 </dialog>
 <dialog id="packet">
  <div class="row"><h2>Sensor inputs</h2><button id="close" class="strong">Done</button></div>
+ <p>Motion inputs</p><pre id="motionData"></pre>
  <div class="driverOnly">
-  <p>Motion sample</p><pre id="motionData"></pre>
   <p>Front camera</p><pre id="cameraData"></pre>
  </div>
  <p>LiDAR sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
  <p class="driverOnly">On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
- <p class="usbOnly">The white arrow points along the scanner’s zero bearing. The map shows only the latest sweep. Front range uses the nearest return within 12° of zero.</p>
+ <p class="usbOnly">The arrow shows the scanner’s forward direction. The blue trail tracks estimated motion from launch. Front range uses the nearest return within 12° of zero.</p>
 </dialog>
 <script>
 (()=>{
@@ -321,13 +330,194 @@ const X2=(()=>{
 if(typeof module!=='undefined')module.exports=X2;
 
 });
+load("motion.js",function(module,require){
+'use strict';
+// Shared by the Pi viewer and the controller. The pose is the rear axle
+// centre, in metres, with positive yaw to the left. No clock or I/O here.
+const Motion=(()=>{
+ const {cos,sin,hypot,abs,floor,min,max,PI}=Math;
+ const TRACK=.235,TYRE=.054,LIDAR=.188;
+ const metresPerTick=2*PI*TYRE/1024;
+ const sensorGap=.25,scanGap=.32;
+ function arc(distance,angle){
+  const a=angle/2,k=abs(a)<1e-8?distance:distance*sin(a)/a;
+  return [k*cos(a),k*sin(a)];
+ }
+ function move([x,y,a],u,v,turn){
+  return [x+u*cos(a)-v*sin(a),y+u*sin(a)+v*cos(a),a+turn];
+ }
+
+ // Match ordered returns to nearby line elements of the previous sweep.
+ // Only put missing degrees of freedom in the normal equations. With an
+ // encoder, the rear wheel arc constrains translation. With a gyro, the
+ // rotation stays fixed throughout, including during correspondence search.
+ function align(previous,current,angle,wheel){
+  const turn=angle===null,slide=wheel===null;
+  const grid=new Map(),cell=.24;
+  const key=(i,j)=>i+j*512;
+  for(let i=1;i<previous.length-1;i++){
+   const [x,y]=previous[i],[l,b]=previous[i-1],[r,t]=previous[i+1];
+   const d=hypot(r-l,t-b);
+   if(d<.008||d>.45||hypot(l-x,b-y)>.24||hypot(r-x,t-y)>.24)continue;
+   const nx=(b-t)/d,ny=(r-l)/d;
+   if(abs(nx*(x-l)+ny*(y-b))>.035)continue;
+   const k=key(floor(x/cell),floor(y/cell));
+   if(!grid.has(k))grid.set(k,[]);
+   grid.get(k).push({x,y,nx,ny});
+  }
+  let a=angle??0,u=0,v=0;
+  for(let iter=0;iter<10;iter++){
+   const c=cos(a),s=sin(a),distance=slide?0:wheel+a*TRACK/2;
+   if(!slide)[u,v]=arc(distance,a);
+   let xx=0,xy=0,yy=0,xa=0,ya=0,aa=0,bx=0,by=0,ba=0,n=0,error=0;
+   for(const [x,y] of current){
+    const rx=c*x-s*y,ry=s*x+c*y,px=rx+u,py=ry+v;
+    const ix=floor(px/cell),iy=floor(py/cell);
+    let near=null,best=(iter<3?cell:.13)**2;
+    for(let j=iy-1;j<=iy+1;j++)for(let i=ix-1;i<=ix+1;i++){
+     const bucket=grid.get(key(i,j));
+     if(!bucket)continue;
+     for(const p of bucket){
+      const d=(px-p.x)**2+(py-p.y)**2;
+      if(d<best){near=p;best=d}
+     }
+    }
+    if(!near)continue;
+    const {nx,ny}=near,e=nx*(near.x-px)+ny*(near.y-py);
+    // Reduce the influence of moving objects and occlusion edges.
+    const w=min(1,(iter<3?.06:.02)/max(.001,abs(e)));
+    if(slide){
+     xx+=w*nx*nx;xy+=w*nx*ny;yy+=w*ny*ny;bx+=w*nx*e;by+=w*ny*e;
+    }
+    if(turn){
+     const z=nx*((slide?0:TRACK/2)-ry)+ny*(rx+(slide?0:distance/2));
+     aa+=w*z*z;ba+=w*z*e;
+     if(slide){xa+=w*nx*z;ya+=w*ny*z}
+    }
+    n++;error+=min(.1,abs(e));
+   }
+   if(n<max(18,.38*current.length))return null;
+   let du=0,dv=0,da=0;
+   if(slide){
+    const det=xx*yy-xy*xy;
+    if(det<.012*(xx+yy)**2)return null; // parallel surfaces
+    du=(yy*bx-xy*by)/det;dv=(xx*by-xy*bx)/det;
+    if(turn){
+     const x=(yy*xa-xy*ya)/det,y=(xx*ya-xy*xa)/det;
+     aa-=xa*x+ya*y;ba-=xa*du+ya*dv;
+     if(aa<.004*n)return null;
+     da=ba/aa;du-=x*da;dv-=y*da;
+    }
+   }else{
+    if(aa<.004*n)return null;
+    da=ba/aa;
+   }
+   a+=da;u+=du;v+=dv;
+   if(abs(a)>.55||hypot(u,v)>.55)return null;
+   if(iter===9||abs(da)+hypot(du,dv)<.0002){
+    if(error/n>.035)return null;
+    if(!slide)[u,v]=arc(wheel+a*TRACK/2,a);
+    return {u,v,a};
+   }
+  }
+ }
+
+ class Tracker{
+  constructor(){
+   this.pose=[0,0,0];this.travel=0;this.wheel=0;
+   this.encoder=this.gyro=this.ref=null;
+   this.speed=this.yaw=null;
+   this.distanceAt=this.angleAt=-Infinity;
+   this.sources={rotation:null,travel:null};
+  }
+  // Omission means "no new sample". An explicit null disconnects immediately.
+  // Rebase cumulative counts after a gap. Never replay missing revolutions.
+  update(sample,cloud){
+   const {time,ticks,gyroZ}=sample;
+   if(gyroZ===null||(this.gyro&&time-this.gyro.time>sensorGap))this.gyro=null;
+   if(ticks===null||(this.encoder&&time-this.encoder.time>sensorGap))this.encoder=null;
+   let da=0,ds=0;
+   if(Number.isFinite(gyroZ)){
+    if(this.gyro)da=gyroZ*(time-this.gyro.time);
+    this.gyro={time,gyroZ};this.yaw=gyroZ;
+    this.angleAt=-Infinity;
+   }
+   if(Number.isSafeInteger(ticks)){
+    const dt=this.encoder?time-this.encoder.time:0;
+    ds=dt>0?(ticks-this.encoder.ticks)*metresPerTick:0;
+    // A counter reset is a new baseline, never a jump in the map.
+    if(abs(ds)>4*dt+.01)ds=0;
+    this.encoder={time,ticks};this.wheel+=ds;
+    this.speed=dt>0?(ds+da*TRACK/2)/dt:0;
+    this.distanceAt=-Infinity;
+   }
+   if(this.encoder){
+    ds+=da*TRACK/2;
+    this.travel+=abs(ds);
+    this.pose=move(this.pose,...arc(ds,da),da);
+   }else if(da)this.pose=move(this.pose,0,0,da);
+   if(cloud)this.scan(time,cloud);
+   this.sources=this.sourcesAt(time);
+   if(!this.sources.rotation)this.yaw=null;
+   if(!this.sources.travel)this.speed=null;
+  }
+  sourcesAt(time){
+   return {
+    rotation:this.gyro&&time-this.gyro.time<=sensorGap?'gyro':time-this.angleAt<=scanGap?'lidar':null,
+    travel:this.encoder&&time-this.encoder.time<=sensorGap?'encoder':time-this.distanceAt<=scanGap?'lidar':null
+   };
+  }
+  scan(time,cloud){
+   // Keep a bounded reference even while both motion sensors are present,
+   // so a dropout can resume with the next turn without matching in standby.
+   const points=[],step=max(1,Math.ceil(cloud.length/500));
+   for(let i=0;i<cloud.length;i+=step)points.push([cloud[i][0]+LIDAR,cloud[i][1]]);
+   const ref=this.ref,dt=ref?time-ref.time:0;
+   this.angleAt=this.distanceAt=-Infinity;
+   if((!this.gyro||!this.encoder)&&dt>0&&dt<=scanGap){
+    const angle=this.gyro?this.pose[2]-ref.pose[2]:null;
+    const wheel=this.encoder?this.wheel-ref.wheel:null;
+    const fit=align(ref.points,points,angle,wheel);
+    if(fit){
+     let {u,v,a}=fit;
+     // Taking the absolute length of every tiny scan jitter would count
+     // distance even at rest. Apply the noise floor only to LiDAR estimates.
+     if(!this.encoder&&hypot(u,v)<.001)u=v=0;
+     if(!this.gyro&&abs(a)<.00035){
+      a=0;
+      if(this.encoder)[u,v]=[wheel,0];
+     }
+     this.pose=move(ref.pose,u,v,a);
+     if(!this.gyro){this.angleAt=time;this.yaw=a/dt}
+     if(!this.encoder){
+      const distance=hypot(u,v);
+      this.speed=(u*cos(a/2)+v*sin(a/2))/dt;
+      this.travel=ref.travel+distance;
+      this.distanceAt=time;
+     }else{
+      const ds=wheel+a*TRACK/2;
+      this.travel=ref.travel+abs(ds);
+      this.speed=ds/dt;
+     }
+    }
+   }
+   this.ref={time,points,pose:this.pose,travel:this.travel,wheel:this.wheel};
+  }
+  get ready(){return !!(this.sources.rotation&&this.sources.travel)}
+ }
+ return {Tracker,TRACK,TYRE,LIDAR};
+})();
+if(typeof module!=='undefined')module.exports=Motion;
+
+});
 load("geometry.js",function(module,require){
 "use strict";
 // Isolated controller. No scene, room dimensions, starting coordinates or object types.
 // Calibration data describe the car and its instruments, in SI units.
 const X2=require('./x2.js');
 const {PI,sin,cos,floor,abs,round,hypot,min,max}=Math;
-const WB=.268,TRACK=.235,TYRE=.054,LIDAR=.188,TAU=2*PI,DEG=PI/180;
+const {TRACK,TYRE,LIDAR}=require('./motion.js');
+const WB=.268,TAU=2*PI,DEG=PI/180;
 const RMIN=.62,YAWSTEP=PI/8,STEP=RMIN*YAWSTEP,RANGE=X2.maxMM/1000;
 const clamp=(x,a,b)=>min(b,max(x,a)),distance=(a,b)=>hypot(a[0]-b[0],a[1]-b[1]);
 const offset=(p,x,y=0)=>[p[0]+cos(p[2])*x-sin(p[2])*y,p[1]+sin(p[2])*x+cos(p[2])*y];
@@ -516,20 +706,20 @@ class ScanTracker{
    this.indices[bearingBin(this.x[i],this.y[i])]=i;
   }
  }
- update(mm,pose,t,history){
+ update(mm,pose,t,history,correctPosition=true){
   this.project(mm,t,history);
   this.lastShift=0;this.headingShift=0;this.matches=0;
   const ref=this.reference;
-  if(ref&&t-ref.t>0&&t-ref.t<=.32){
+  if(correctPosition&&ref&&t-ref.t>0&&t-ref.t<=.32){
    const c=cos(ref.yaw),s=sin(ref.yaw),dx=pose[0]-ref.origin[0],dy=pose[1]-ref.origin[1];
    const tx=dx*c+dy*s,ty=-dx*s+dy*c,angle=pose[2]-ref.yaw;
    if(abs(tx+LIDAR)+abs(ty)+abs(angle)>.0005){
     const shift=this.fit(mm,tx,ty,angle);
     if(shift){
-     const [x,y,a]=shift;
-     pose=[pose[0]+x*c-y*s,pose[1]+x*s+y*c,pose[2]+a];
-     this.lastShift=hypot(x,y);this.headingShift=a;
-     if(this.lastShift>.0003||abs(a)>.0003)this.corrections++;
+     const [x,y]=shift;
+     pose=[pose[0]+x*c-y*s,pose[1]+x*s+y*c,pose[2]];
+     this.lastShift=hypot(x,y);
+     if(this.lastShift>.0003)this.corrections++;
     }
    }
   }
@@ -537,11 +727,10 @@ class ScanTracker{
   return pose;
  }
  fit(mm,tx,ty,angle){
-  // Project every other return into the previous scanner frame. Linearize
-  // point-to-line residuals about encoder + gyro odometry. Solve for a small
-  // translation and rotation about the rear axle, with a strong gyro prior.
+  // Correct only the map position for slip. The heading stays fixed, and
+  // this offset never feeds into speed or wheel travel.
   const c=cos(angle),s=sin(angle);
-  let xx=0,xy=0,yy=0,xa=0,ya=0,aa=0,bx=0,by=0,ba=0;
+  let xx=0,xy=0,yy=0,bx=0,by=0;
   for(let i=0;i<beams;i+=2){
    if(!usableRange(mm[i]))continue;
    const u=LIDAR+this.px[i],v=this.py[i];
@@ -551,22 +740,19 @@ class ScanTracker{
    const nx=this.nx[j],ny=this.ny[j];
    const ex=this.x[j]-x,ey=this.y[j]-y,e=nx*ex+ny*ey;
    if(ex*ex+ey*ey>.0121||abs(e)>.065)continue;
-   const w=1/(1+(e/.025)**2),na=rx*ny-ry*nx;
+   const w=1/(1+(e/.025)**2);
    xx+=w*nx*nx;xy+=w*nx*ny;yy+=w*ny*ny;
-   xa+=w*nx*na;ya+=w*ny*na;aa+=w*na*na;
-   bx+=w*nx*e;by+=w*ny*e;ba+=w*na*e;
+   bx+=w*nx*e;by+=w*ny*e;
    this.matches++;
   }
   // A single flat wall cannot constrain travel along it. Keep the motion
   // estimate unchanged if coverage is poor or the fit is implausibly large.
   if(this.matches<20||xx+yy<14||xx*yy-xy*xy<.014*(xx+yy)**2)return null;
-  xx+=.6;yy+=.6;aa+=50;
+  xx+=.6;yy+=.6;
   const det=xx*yy-xy*xy;
   const px=(yy*bx-xy*by)/det,py=(xx*by-xy*bx)/det;
-  const ux=(yy*xa-xy*ya)/det,uy=(xx*ya-xy*xa)/det;
-  const a=(ba-px*xa-py*ya)/(aa-ux*xa-uy*ya),x=px-ux*a,y=py-uy*a;
-  if(x*x+y*y>.05*.05||abs(a)>.008)return null;
-  return [x,y,a];
+  if(px*px+py*py>.05*.05)return null;
+  return [px,py];
  }
 }
 
@@ -577,8 +763,9 @@ load("controller.js",function(module,require){
 'use strict';
 const X2=require('./x2.js');
 const {sin,cos,atan,sqrt,abs,round,hypot,min,max}=Math;
-const {WB,TRACK,TYRE,LIDAR,TAU,DEG,RMIN,YAWSTEP,STEP,RANGE,clamp,distance,
+const {WB,LIDAR,DEG,RMIN,YAWSTEP,STEP,RANGE,clamp,distance,
  offset,predict,SIDE,key,xy,valid,ARRIVAL_RADIUS}=require('./geometry.js');
+const {Tracker}=require('./motion.js');
 const {plan}=require('./planner.js');
 const {ScanTracker,usableRange,ranges}=require('./fusion.js');
 
@@ -596,7 +783,8 @@ function mapChanged(a,b){
 }
 function validate(s){
  if(!s||Object.keys(s).some(k=>!['time','ticks','gyroZ','rangeMM','rgba'].includes(k)))return false;
- return Number.isFinite(s.time)&&Number.isSafeInteger(s.ticks)&&Number.isFinite(s.gyroZ)&&
+ return Number.isFinite(s.time)&&(s.ticks==null||Number.isSafeInteger(s.ticks))&&
+  (s.gyroZ==null||Number.isFinite(s.gyroZ))&&
   (!('rangeMM'in s)||(s.rangeMM instanceof Uint16Array&&s.rangeMM.length===X2.count))&&
   (!('rgba'in s)||(s.rgba instanceof Uint8ClampedArray&&s.rgba.length===512*210*4));
 }
@@ -614,7 +802,7 @@ class Brain{
  reset(){
   for(let [k,c] of this.cells)if(!c.keep)this.cells.delete(k);else{c.last=0;c.miss=0}
   this.p=[0,0,0];this.path=[];this.trail=[[0,0,0]];this.goal=null;
-  this.odometer=[0,0,0];this.history=[];this.tracker=new ScanTracker();
+  this.motion=new Tracker();this.odometer=this.motion.pose;this.history=[];this.tracker=new ScanTracker();
   this.free=new Uint8Array(SIDE*SIDE);
   this.radius=RMIN;this.arc=STEP;
   this.trim=0;this.demand=0;this.responseTime=0;this.saturated=0;
@@ -645,30 +833,31 @@ class Brain{
   }
   this.redraw=true;
  }
- integrate(s){
+ integrate(s,cloud){
+  if(this.last!==null&&s.time<=this.last){this.fault=true;return}
+  const m=this.motion;
+  m.update(s,cloud);
+  const [x,y,a]=m.pose;
+  this.p=[this.p[0]+(x-this.odometer[0]),this.p[1]+(y-this.odometer[1]),a];
+  this.odometer=m.pose;this.travel=m.travel;this.v=m.speed;this.yaw=m.yaw;
+  this.ticks=m.encoder?.ticks??null;
   if(this.last!==null){
    const dt=s.time-this.last;
-   if(dt<=0||dt>.15){this.fault=true;return}
-   const a=s.gyroZ*dt;
-   const ds=(s.ticks-this.ticks)*TAU*TYRE/1024+a*TRACK/2;
-   this.p=predict(this.p,ds,a);this.travel+=abs(ds);this.v=ds/dt;
-   // This continuous encoder and gyro estimate also supplies intra-sweep motion.
-   this.odometer=predict(this.odometer,ds,a);
    // Compare achieved curvature to the previous requested curvature. Both
    // yaw and speed change sign when reversing. Ignore slow and braking samples.
-   if(!this.manual&&abs(this.v)>.16&&this.command.speed*this.v>0){
+   if(m.ready&&!this.manual&&abs(this.v)>.16&&this.command.speed*this.v>0){
     this.responseTime+=dt;
     if(this.responseTime>.08){
-     const measured=atan(WB*s.gyroZ/this.v);
+     const measured=atan(WB*this.yaw/this.v);
      const error=clamp(this.demand-measured,-.13,.13);
      if(abs(this.command.steer)<.499||this.command.steer*error<0)
       this.trim=clamp(this.trim+3.8*error*dt,-.115,.115);
     }
    }else this.responseTime=0;
    // Sustained understeer at full lock means future paths need wider bends.
-   // Only measured turn rate and encoder speed set this flag, never a rig preset.
+   // Use only the selected turn rate and speed.
    const full=abs(this.command.steer)>.48&&abs(this.v)>.30&&this.responseTime>.12;
-   if(full&&this.command.steer*s.gyroZ*this.v>0&&abs(this.v)>.68*abs(s.gyroZ))
+   if(full&&this.command.steer*this.yaw*this.v>0&&abs(this.v)>.68*abs(this.yaw))
     this.saturated++;
    else this.saturated=0;
    if(this.saturated>=6&&this.radius===RMIN){
@@ -679,7 +868,8 @@ class Brain{
     this.trail.push(this.p.slice());if(this.trail.length>1200)this.trail.shift();
    }
   }
-  this.ticks=s.ticks;this.last=s.time;this.yaw=s.gyroZ;
+  this.last=s.time;
+  if(!m.encoder||!m.gyro){this.history=[];return}
   this.history.push({time:s.time,pose:this.odometer});
   while(this.history.length>2&&this.history[1].time<=s.time-1/X2.hz)this.history.shift();
  }
@@ -717,11 +907,8 @@ class Brain{
   for(const k of this.cells.keys())for(const f of mask)this.grid[k+f]=1;
  }
  observe(mm,t){
-  let usable=0;
-  for(const d of mm)if(d>=X2.minMM&&d<=X2.maxMM)usable++;
-  if(usable<.75*X2.count)return;
   const r=this.tracker;
-  this.p=r.update(mm,this.p,t,this.history);
+  this.p=r.update(mm,this.p,t,this.history,this.history.length>1);
   // Hits and free traversals are each counted at most once per cell per scan.
   const hit=new Map(),free=this.free,cloud=[],origin=offset(this.p,LIDAR);
   const c=cos(this.p[2]),s=sin(this.p[2]);
@@ -795,7 +982,7 @@ class Brain{
     else if(cell.nx!==undefined){
      // A grazing ray can cross a corner of the cell without crossing the
      // surface. Do not count a miss within 10 degrees of its tangent.
-     const [x,y]=xy(k),dx=x-origin[0],dy=y-origin[1];
+     const [x,y]=cell.surface,dx=x-origin[0],dy=y-origin[1];
      if(abs(dx*cell.nx+dy*cell.ny)>=minIncidence*hypot(dx,dy))cell.miss++;
     }else cell.miss++;
    }
@@ -882,20 +1069,36 @@ class Brain{
  }
  sense(s){
   if(!validate(s))this.fault=true;
-  if(!this.fault)this.integrate(s);
+  let cloud;
+  if(!this.fault&&s.rangeMM){
+   let usable=0;
+   cloud=[];
+   for(let i=0;i<X2.count;i++){
+    const mm=s.rangeMM[i];
+    if(mm>=X2.minMM&&mm<=X2.maxMM)usable++;
+    if(usableRange(mm))cloud.push([ranges[mm]*cos(i*X2.step),ranges[mm]*sin(i*X2.step)]);
+   }
+   if(usable<.75*X2.count)cloud=undefined;
+  }
+  if(!this.fault)this.integrate(s,cloud);
   if(this.fault){this.status='Sensor fault';return this.command=stop()}
   if(s.rgba){
    // Optical diagnostic only. No synthetic masks or identity information.
    let v=0;for(let i=0;i<s.rgba.length;i+=64)v+=s.rgba[i]*.21+s.rgba[i+1]*.72+s.rgba[i+2]*.07;
    this.luma=round(v*64/s.rgba.length);
   }
-  if(s.rangeMM)this.observe(s.rangeMM,s.time);
+  if(cloud&&(this.motion.ready||!this.scans))this.observe(s.rangeMM,s.time);
   if(s.time-this.scanTime>.32){
    if(this.status!=='LiDAR timeout')this.redraw=true;
    this.tracker.reference=null;this.trim=0;
    this.status='LiDAR timeout';this.search=null;this.waiting=null;this.path=[];this.needPlan=!!this.goal;
    return this.command=stop();
   }
+  if(!this.motion.ready){
+   this.status='Waiting for motion';this.path=[];this.search=null;this.needPlan=!!this.goal;
+   return this.command=stop();
+  }
+  if(this.status==='Waiting for motion'||this.status==='LiDAR timeout')this.status='Ready';
   if(this.stalled>.45){this.path=[];this.search=null;this.status='Motion stalled';this.goal=null;this.redraw=true;return this.command=stop()}
   return this.command=this.follow();
  }
@@ -907,7 +1110,7 @@ class Brain{
  // The display can read a complete frame without consuming another caller's map update.
  snapshot(full=true,measured=false){
   let data={cmd:this.command,status:this.status,est:this.p,v:this.v,ticks:this.ticks,yaw:this.yaw,
-   odometer:this.odometer,radius:this.radius,trim:this.trim,corrections:this.tracker.corrections,
+   sources:this.motion.sources,odometer:this.odometer,radius:this.radius,trim:this.trim,corrections:this.tracker.corrections,
    matches:this.tracker.matches,shift:this.tracker.lastShift,
    travel:this.travel,front:this.front,plans:this.plans,scans:this.scans,cleared:this.cleared,
    age:this.last-this.scanTime,light:this.luma,goal:this.goal,manual:this.manual};
@@ -1349,11 +1552,26 @@ const feed=$('feed'),fp=feed.getContext('2d',{alpha:false}),speeds=[];
 const options={follow:false,zoom:1,laser:true,route:true,trail:true};
 let pilot,warning='',cameraId=null,liveCamera=false,motionOK=false,scanOK=false;
 let inputMessage='';
-if(location.protocol==='file:'&&!window.monitorFeed){
+if(!window.monitorFeed&&(location.protocol==='file:'||location.pathname==='/usb')){
  document.body.classList.add('local');
  connectScanner($('connect'),$('scanner'),message=>{inputMessage=message});
  document.querySelector('.legend span').lastChild.textContent='Current sweep';
  document.querySelector('.logo span').textContent='Scanner view';
+ if(location.pathname==='/usb')pollMotion();
+}
+
+// Only the Pi launcher exposes this same-origin, read-only hardware feed.
+async function pollMotion(){
+ let delay=30;
+ try{
+  const res=await fetch('/motion',{signal:AbortSignal.timeout(250)});
+  if(!res.ok)throw Error();
+  window.monitorFeed.motion(await res.json());
+ }catch{
+  window.monitorFeed.motion({ticks:null,gyroZ:null,encoder:'Pi sensor service unavailable'});
+  delay=500;
+ }
+ setTimeout(pollMotion,delay);
 }
 
 function redraw(){
@@ -1418,7 +1636,7 @@ $('inspect').onclick=async()=>{
  text('motionData','Reading…');text('rangeData','');text('cameraData','');
  try{
   const {motion,scan,cameraTime}=await readData('sensors');
-  text('motionData',motion?JSON.stringify(motion,null,2)+'\nSeconds · Encoder ticks · Gyro Z in rad/s':'No motion sample');
+  if(!pilot?.local)text('motionData',motion?JSON.stringify(motion,null,2)+'\nSeconds · Encoder ticks · Gyro Z in rad/s':'No motion sample');
   text('cameraData',cameraTime===null?'No fresh frame':cameraTime.toFixed(3)+' s · 512 × 210 RGBA');
   const rows=[];
   if(scan?.points){
@@ -1436,9 +1654,13 @@ $('close').onclick=()=>$('packet').close();
 
 function update(r,connected){
  const waiting=r.sampleAgeMs===null,stopped=r.sampleAgeMs>320,fault=r.status==='Sensor fault';
- motionOK=connected&&!r.local&&!waiting&&!stopped&&!fault;
+ const fresh=connected&&!waiting&&!stopped&&!fault;
+ const labels={encoder:'Encoder',gyro:'Gyro',lidar:'LiDAR'};
+ const rotation=(fresh||r.local)&&r.sources?.rotation,travel=(fresh||r.local)&&r.sources?.travel;
+ text('rotationSource',labels[rotation]);text('travelSource',labels[travel]);
+ motionOK=fresh&&!r.local&&!!rotation&&!!travel;
  const age=r.age===null?null:round(1000*r.age+r.sampleAgeMs);
- scanOK=(motionOK||r.local&&connected&&!waiting)&&age!==null&&age<=320;
+ scanOK=fresh&&age!==null&&age<=320;
  const status=!connected?'Disconnected':waiting?'Waiting for data':fault?r.status:
   stopped?'Input stopped':!scanOK?'LiDAR timeout':r.local?r.model+' connected':r.status;
  text('status',status);
@@ -1452,19 +1674,32 @@ function update(r,connected){
   text('driveMode','USB');
   text('returns',scanOK?r.cloud.length:null);
   text('usbAge',scanOK?age:null);
+  text('usbSpeed',travel?r.v?.toFixed(2):null);
   warning=waiting?inputMessage:stopped?'No fresh scan · Check the '+r.model+' connection':!r.cloud.length?'No valid returns':'';
+  if(!warning&&(!rotation||!travel))warning=r.scans<2?'Waiting for a second sweep':'Motion uncertain · Need more fixed features';
+  if($('packet').open){
+   const h=r.hardware;
+   text('motionData',[
+    'Rotation   '+(labels[rotation]||'Waiting'),
+    'Travel     '+(labels[travel]||'Waiting'),
+    h?'AS5600     '+h.encoder:'Open Start Car Monitor for Pi sensors',
+    h?'Gyro       '+(h.gyro||'Unavailable'):'',
+    r.ticks!=null?'Ticks      '+r.ticks:'',
+    r.yaw!=null?'Turn rate  '+(r.yaw/DEG).toFixed(1)+' °/s':''
+   ].filter(Boolean).join('\n'));
+  }
  }
  text('speed',motionOK?r.v.toFixed(2):null);
  text('front',scanOK?r.front?.toFixed(2):null);
  text('age',scanOK?age+' ms':'No scan');
  text('goal',motionOK&&r.goal?hypot(r.est[0]-r.goal[0],r.est[1]-r.goal[1]).toFixed(2):null);
- text('heading',motionOK?round(r.est[2]/DEG)+'°':null);
- text('gyro',motionOK?(r.yaw/DEG).toFixed(1):null);
- text('travel',motionOK?r.travel.toFixed(2):null);
- text('encoder',motionOK?r.ticks:null);
+ text('heading',rotation&&fresh?round(r.est[2]/DEG)+'°':null);
+ text('gyro',rotation?(r.yaw/DEG).toFixed(1):null);
+ text('travel',travel?r.travel.toFixed(2):null);
+ text('encoder',travel==='encoder'?r.ticks:null);
  text('fixes',r.corrections+' LiDAR fixes');text('plans',r.plans+(r.plans===1?' plan':' plans'));
  text('scaninfo',scanOK?(r.model||'X2')+' · '+r.scans+' scans':'No scan');
- text('coords',motionOK?'x '+r.est[0].toFixed(2)+'  y '+r.est[1].toFixed(2)+' m':'');
+ text('coords',fresh&&rotation&&travel?'x '+r.est[0].toFixed(2)+'  y '+r.est[1].toFixed(2)+' m':'');
  text('known',r.learned.length+(r.savedOK?' saved':' in memory'));
  text('counts',r.recent.length+' provisional · '+r.cleared+' cleared');
  const angle=motionOK?round(r.cmd.steer/DEG):null;
@@ -1481,7 +1716,7 @@ function update(r,connected){
 }
 
 async function onboard(){
- const id=motionOK?pilot.cameraId:null;
+ const id=pilot.sampleAgeMs!==null&&pilot.sampleAgeMs<=320?pilot.cameraId:null;
  if(id!==null&&id!==cameraId){
   try{
    const response=await fetch('/camera',{signal:AbortSignal.timeout(400)});

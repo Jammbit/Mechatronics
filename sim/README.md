@@ -102,7 +102,9 @@ The driver compares the requested turn with the turn inferred from signed encode
 
 The planner normally uses a minimum turning radius of 62 cm. If sustained steering near full lock produces a measured turning radius over 68 cm, the controller widens its planned turns to 72 cm for the rest of the trip and replans. Both radii are simulation choices. The controller learns when to switch from its own motion readings. It does not receive the slider values.
 
-At each usable LiDAR sweep the controller estimates how far the car moved by matching measured points to nearby surface lines from the previous sweep. It starts from wheel and gyro odometry and fits a small correction in position and heading before updating the map. It rejects distant matches, large jumps, insufficient surface coverage and old data. If the fit is unreliable it continues on odometry, subject to the LiDAR timeout. The estimator has no access to the steering gap, traction controls, obstacle geometry, slip event, wheel angles or actual pose.
+The standard rig supplies both wheel and gyro readings. The controller uses wheel travel and gyro rotation directly and can correct small map position errors from wheel slip while keeping the heading fixed. If either instrument stops reporting, the shared motion tracker estimates only the missing quantity from overlapping LiDAR sweeps. It rejects distant matches, large jumps, insufficient surface coverage and old data.
+
+Run `node sim/sensors.test.cjs` for LiDAR alone, each optional sensor, both sensors, source changes and a scan-only drive. Run `python3 -B sim/pi_sensors_test.py` to check AS5600 register handling and Linux gyro inputs without hardware.
 
 A first valid hit from a usable sweep blocks the path immediately. The car retains a 10 cm cell after seven separate sweeps spanning at least 1.2 s with viewpoints at least 38 cm apart. An unconfirmed hit expires after 4.5 s without further sightings. Ordinary cells clear after two measured traversals for a provisional hit or four for a saved hit. Occlusion and missing beams supply no clearing evidence.
 

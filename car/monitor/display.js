@@ -6,11 +6,26 @@ const feed=$('feed'),fp=feed.getContext('2d',{alpha:false}),speeds=[];
 const options={follow:false,zoom:1,laser:true,route:true,trail:true};
 let pilot,warning='',cameraId=null,liveCamera=false,motionOK=false,scanOK=false;
 let inputMessage='';
-if(location.protocol==='file:'&&!window.monitorFeed){
+if(!window.monitorFeed&&(location.protocol==='file:'||location.pathname==='/usb')){
  document.body.classList.add('local');
  connectScanner($('connect'),$('scanner'),message=>{inputMessage=message});
  document.querySelector('.legend span').lastChild.textContent='Current sweep';
  document.querySelector('.logo span').textContent='Scanner view';
+ if(location.pathname==='/usb')pollMotion();
+}
+
+// Only the Pi launcher exposes this same-origin, read-only hardware feed.
+async function pollMotion(){
+ let delay=30;
+ try{
+  const res=await fetch('/motion',{signal:AbortSignal.timeout(250)});
+  if(!res.ok)throw Error();
+  window.monitorFeed.motion(await res.json());
+ }catch{
+  window.monitorFeed.motion({ticks:null,gyroZ:null,encoder:'Pi sensor service unavailable'});
+  delay=500;
+ }
+ setTimeout(pollMotion,delay);
 }
 
 function redraw(){
@@ -75,7 +90,7 @@ $('inspect').onclick=async()=>{
  text('motionData','Reading…');text('rangeData','');text('cameraData','');
  try{
   const {motion,scan,cameraTime}=await readData('sensors');
-  text('motionData',motion?JSON.stringify(motion,null,2)+'\nSeconds · Encoder ticks · Gyro Z in rad/s':'No motion sample');
+  if(!pilot?.local)text('motionData',motion?JSON.stringify(motion,null,2)+'\nSeconds · Encoder ticks · Gyro Z in rad/s':'No motion sample');
   text('cameraData',cameraTime===null?'No fresh frame':cameraTime.toFixed(3)+' s · 512 × 210 RGBA');
   const rows=[];
   if(scan?.points){
@@ -93,9 +108,13 @@ $('close').onclick=()=>$('packet').close();
 
 function update(r,connected){
  const waiting=r.sampleAgeMs===null,stopped=r.sampleAgeMs>320,fault=r.status==='Sensor fault';
- motionOK=connected&&!r.local&&!waiting&&!stopped&&!fault;
+ const fresh=connected&&!waiting&&!stopped&&!fault;
+ const labels={encoder:'Encoder',gyro:'Gyro',lidar:'LiDAR'};
+ const rotation=(fresh||r.local)&&r.sources?.rotation,travel=(fresh||r.local)&&r.sources?.travel;
+ text('rotationSource',labels[rotation]);text('travelSource',labels[travel]);
+ motionOK=fresh&&!r.local&&!!rotation&&!!travel;
  const age=r.age===null?null:round(1000*r.age+r.sampleAgeMs);
- scanOK=(motionOK||r.local&&connected&&!waiting)&&age!==null&&age<=320;
+ scanOK=fresh&&age!==null&&age<=320;
  const status=!connected?'Disconnected':waiting?'Waiting for data':fault?r.status:
   stopped?'Input stopped':!scanOK?'LiDAR timeout':r.local?r.model+' connected':r.status;
  text('status',status);
@@ -109,19 +128,32 @@ function update(r,connected){
   text('driveMode','USB');
   text('returns',scanOK?r.cloud.length:null);
   text('usbAge',scanOK?age:null);
+  text('usbSpeed',travel?r.v?.toFixed(2):null);
   warning=waiting?inputMessage:stopped?'No fresh scan · Check the '+r.model+' connection':!r.cloud.length?'No valid returns':'';
+  if(!warning&&(!rotation||!travel))warning=r.scans<2?'Waiting for a second sweep':'Motion uncertain · Need more fixed features';
+  if($('packet').open){
+   const h=r.hardware;
+   text('motionData',[
+    'Rotation   '+(labels[rotation]||'Waiting'),
+    'Travel     '+(labels[travel]||'Waiting'),
+    h?'AS5600     '+h.encoder:'Open Start Car Monitor for Pi sensors',
+    h?'Gyro       '+(h.gyro||'Unavailable'):'',
+    r.ticks!=null?'Ticks      '+r.ticks:'',
+    r.yaw!=null?'Turn rate  '+(r.yaw/DEG).toFixed(1)+' °/s':''
+   ].filter(Boolean).join('\n'));
+  }
  }
  text('speed',motionOK?r.v.toFixed(2):null);
  text('front',scanOK?r.front?.toFixed(2):null);
  text('age',scanOK?age+' ms':'No scan');
  text('goal',motionOK&&r.goal?hypot(r.est[0]-r.goal[0],r.est[1]-r.goal[1]).toFixed(2):null);
- text('heading',motionOK?round(r.est[2]/DEG)+'°':null);
- text('gyro',motionOK?(r.yaw/DEG).toFixed(1):null);
- text('travel',motionOK?r.travel.toFixed(2):null);
- text('encoder',motionOK?r.ticks:null);
+ text('heading',rotation&&fresh?round(r.est[2]/DEG)+'°':null);
+ text('gyro',rotation?(r.yaw/DEG).toFixed(1):null);
+ text('travel',travel?r.travel.toFixed(2):null);
+ text('encoder',travel==='encoder'?r.ticks:null);
  text('fixes',r.corrections+' LiDAR fixes');text('plans',r.plans+(r.plans===1?' plan':' plans'));
  text('scaninfo',scanOK?(r.model||'X2')+' · '+r.scans+' scans':'No scan');
- text('coords',motionOK?'x '+r.est[0].toFixed(2)+'  y '+r.est[1].toFixed(2)+' m':'');
+ text('coords',fresh&&rotation&&travel?'x '+r.est[0].toFixed(2)+'  y '+r.est[1].toFixed(2)+' m':'');
  text('known',r.learned.length+(r.savedOK?' saved':' in memory'));
  text('counts',r.recent.length+' provisional · '+r.cleared+' cleared');
  const angle=motionOK?round(r.cmd.steer/DEG):null;
@@ -138,7 +170,7 @@ function update(r,connected){
 }
 
 async function onboard(){
- const id=motionOK?pilot.cameraId:null;
+ const id=pilot.sampleAgeMs!==null&&pilot.sampleAgeMs<=320?pilot.cameraId:null;
  if(id!==null&&id!==cameraId){
   try{
    const response=await fetch('/camera',{signal:AbortSignal.timeout(400)});

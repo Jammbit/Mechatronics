@@ -35,7 +35,7 @@ async function test(){
   const url='http://'+address+':'+port;
   const read=async()=> (await fetch(url+'/telemetry')).json();
   assert.equal(await (await fetch(url+'/live')).text(),'rc-lab-controller');
-  for(const file of ['/','/monitor/map.js','/monitor/serial.js','/monitor/display.js','/monitor/screen.css']){
+  for(const file of ['/','/motion.js','/monitor/map.js','/monitor/serial.js','/monitor/display.js','/monitor/screen.css']){
    const response=await fetch(url+file);
    assert.equal(response.status,200);
    assert((await response.text()).length>0);
@@ -65,6 +65,7 @@ async function test(){
   assert.deepEqual(raw.motion,{time:0,ticks:0,gyroZ:0});
   assert.deepEqual(raw.scan.mm.slice(0,3),[X2.maxMM,3000,3000]);
   const data=await read();
+  assert.deepEqual(data.sources,{rotation:'gyro',travel:'encoder'});
   assert.equal(data.cloud.length,X2.count-1);
   // Wall fitting needs measured positions inside cells. Reports used by
   // the simulator and planner still refer to the original grid centres.
@@ -90,6 +91,11 @@ async function test(){
   assert.equal((await read()).sampleAgeMs,null);
   assert.equal((await fetch(url+'/camera')).status,204);
   assert.equal((await (await fetch(url+'/sensors')).json()).scan,null);
+  car.sense({time:0,rangeMM:rangeMM.fill(1500)});
+  const first=await read();
+  assert.equal(first.status,'Waiting for motion');
+  assert.deepEqual(first.sources,{rotation:null,travel:null});
+  assert.deepEqual(first.cmd,{speed:0,steer:0});
  }finally{
   server.close();
   server.closeAllConnections();

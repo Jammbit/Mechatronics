@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {Brain}=require('../car/controller.js');
 const {X2}=require('../car');
 const {Rig}=require('./rig.cjs');
-const modules=['index','controller','geometry','x2','fusion','planner'];
+const modules=['index','controller','motion','geometry','x2','fusion','planner'];
 const source=name=>path.join(__dirname,'../car',name+'.js');
 const worker=modules.map(m=>fs.readFileSync(source(m),'utf8')).join('\n');
 const copy=v=>JSON.parse(JSON.stringify(v));

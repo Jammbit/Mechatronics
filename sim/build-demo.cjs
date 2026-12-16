@@ -6,7 +6,7 @@ const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8').replace(/\r\n
 const filename='Car Monitor Demo.html';
 
 function build(){
- const sources=['x2','geometry','planner','fusion','controller','index','monitor/feed'].map(f=>'../car/'+f);
+ const sources=['x2','motion','geometry','planner','fusion','controller','index','monitor/feed'].map(f=>'../car/'+f);
  sources.push('demo');
  const modules=sources.map(name=>{
   const source=read(name+'.js');

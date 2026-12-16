@@ -5,6 +5,7 @@
  <meta name="viewport" content="width=device-width,initial-scale=1">
  <title>RC Lab · Car monitor</title>
  <link rel="stylesheet" href="monitor/screen.css">
+ <script src="motion.js" defer></script>
  <script src="monitor/map.js" defer></script>
  <script src="monitor/serial.js" defer></script>
  <script src="monitor/display.js" defer></script>
@@ -69,7 +70,7 @@
    <div id="gauges">
     <div class="card">
      <div class="row"><b>Speed</b><output><span id="speed">—</span> m/s</output></div>
-     <canvas id="history" aria-label="Recent encoder speed"></canvas>
+     <canvas id="history" aria-label="Recent speed"></canvas>
     </div>
     <div class="card">
      <div class="row"><b>Steer target</b><output id="steer">—</output></div>
@@ -81,14 +82,16 @@
    <div class="row"><h2>Telemetry</h2><output id="scaninfo"></output></div>
    <div class="metrics">
     <div><small>Front range</small><b id="front">—</b> m</div>
-    <div><small>Gyro Z</small><b id="gyro">—</b> °/s</div>
+    <div class="driverOnly"><small>Turn rate</small><b id="gyro">—</b> °/s</div>
+    <div class="usbOnly"><small>Speed</small><b id="usbSpeed">—</b> m/s</div>
     <div><small>Travel</small><b id="travel">—</b> m</div>
     <div><small>Heading</small><b id="heading">—</b></div>
-    <div><small>To goal</small><b id="goal">—</b> m</div>
-    <div><small>Encoder ticks</small><b id="encoder">—</b></div>
+    <div class="driverOnly"><small>To goal</small><b id="goal">—</b> m</div>
+    <div class="driverOnly"><small>Encoder ticks</small><b id="encoder">—</b></div>
     <div class="usbOnly"><small>Valid returns</small><b id="returns">—</b></div>
     <div class="usbOnly"><small>Scan age</small><b id="usbAge">—</b> ms</div>
    </div>
+   <div class="sources"><div>Rotation <b id="rotationSource">—</b></div><div>Travel <b id="travelSource">—</b></div></div>
   </section>
   <section class="memory">
    <div class="row"><h2>Map memory</h2><output id="known"></output></div>
@@ -103,13 +106,13 @@
 </dialog>
 <dialog id="packet">
  <div class="row"><h2>Sensor inputs</h2><button id="close" class="strong">Done</button></div>
+ <p>Motion inputs</p><pre id="motionData"></pre>
  <div class="driverOnly">
-  <p>Motion sample</p><pre id="motionData"></pre>
   <p>Front camera</p><pre id="cameraData"></pre>
  </div>
  <p>LiDAR sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
  <p class="driverOnly">On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
- <p class="usbOnly">The white arrow points along the scanner’s zero bearing. The map shows only the latest sweep. Front range uses the nearest return within 12° of zero.</p>
+ <p class="usbOnly">The arrow shows the scanner’s forward direction. The blue trail tracks estimated motion from launch. Front range uses the nearest return within 12° of zero.</p>
 </dialog>
 </body>
 </html>

@@ -55,7 +55,9 @@ main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);f
 #driveMode {font-size:.9em;border-left:1px solid #475561;padding-left:.7em;color:var(--sub)}
 #coords {position:absolute;right:var(--edge);bottom:var(--edge);background:#0c151de6;padding:.2rem;white-space:pre}
 #notice {bottom:var(--edge);left:50%;transform:translateX(-50%);color:#ffc691;width:max-content;max-width:90%;text-align:center}
-body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route,.local #trail,.local .legend span:not(:first-child),.local .metrics>div:not(:first-child):not(.usbOnly){display:none}
+body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route,.local .legend span:not(:first-child):not(:nth-child(4)){display:none}
+.sources {display:flex;justify-content:space-between;color:var(--sub);font-size:.84rem;gap:.4rem;padding-top:.6rem;margin-top:.6rem;border-top:1px solid var(--line)}
+.sources b {color:var(--sea);font-weight:600}
 .local .metrics {grid-template-columns:repeat(3,1fr)}
 .local .preview {display:flex}
 .local aside {grid-template-rows:minmax(0,1fr) auto}
@@ -126,7 +128,9 @@ dialog p {color:#c8d5df}
  section {padding:var(--gap) var(--edge)}
 }
 @media(max-width:740px) {
- .local .metrics {grid-template-columns:auto}
+ .local .metrics {grid-template-columns:repeat(2,1fr)}
+ .sources {font-size:.8rem}
+ .sources b {display:block}
  :root {--edge:7px;--gap:5px}
  header {height:43px;gap:.35rem}
  main {grid-template-columns:minmax(0,1fr) 30vw}
@@ -150,6 +154,8 @@ dialog p {color:#c8d5df}
  h2 {font-size:.96rem}
 }
 @media(max-height:390px) {
+ .local .metrics {row-gap:3px}
+ .sources {margin-top:.35rem;padding-top:.35rem}
  .memory,.preview {display:none}
  aside {grid-template-rows:auto 1fr}
  #history {height:5.5vh}
@@ -157,6 +163,7 @@ dialog p {color:#c8d5df}
 }
 @media(orientation:portrait) {
  main {grid-template-columns:100%;grid-template-rows:minmax(0,1fr) min(33vh,340px)}
+ .local main {grid-template-rows:minmax(0,1fr) clamp(182px,33vh,340px)}
  aside {grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(0,1fr);border:0}
  .preview {grid-row:span 2}
  .memory {display:none}

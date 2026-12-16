@@ -10,8 +10,12 @@ else
 fi
 for browser in chromium chromium-browser; do
     if command -v "$browser" >/dev/null 2>&1; then
-        "$browser" --kiosk --no-first-run --no-default-browser-check \
-            --disable-background-mode --user-data-dir="$HOME/.config/rc-lab-monitor" "$target" && exit 0
+        set -- "$browser" --kiosk --no-first-run --no-default-browser-check \
+            --disable-background-mode --user-data-dir="$HOME/.config/rc-lab-monitor"
+        if [ "$target" = "$PWD/Car Monitor.html" ] && command -v python3 >/dev/null 2>&1; then
+            python3 -B monitor/pi.py "$@" && exit 0
+        fi
+        "$@" "$target" && exit 0
     fi
 done
 exec xdg-open "$target"
