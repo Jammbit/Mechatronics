@@ -1,11 +1,32 @@
 'use strict';
 // Runs with just car/ and Node, including the preview and the HTTP transport.
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {build,filename}=require('./build-demo.cjs');
 const {createCar,X2}=require('./index.js');
 const {startMonitor,desktopSession}=require('./monitor.js');
 const {createDemo}=require('./monitor/demo.js');
 
+function offlineTest(){
+ const page=fs.readFileSync(path.join(__dirname,filename),'utf8').replace(/\r\n/g,'\n');
+ assert(page===build(),'Refresh the offline demo with node car/build-demo.cjs');
+ assert.doesNotMatch(page,/<script src=|<link rel="stylesheet"/);
+ // Run the embedded controller without any Node globals or server.
+ const script=page.match(/<script>([\s\S]*?)<\/script>/)[1];
+ const window={};
+ let step;
+ vm.runInNewContext(script,{window,performance,setInterval:fn=>{step=fn}});
+ for(let i=0;i<120;i++)step();
+ const frame=window.offlineDemo.telemetry();
+ assert(frame.demo&&frame.travel>0&&frame.scans>1);
+ assert.equal(window.offlineDemo.sensors().scan.mm.length,X2.count);
+ console.log('Offline demo generated from current sources and navigating without a server.');
+}
+
 async function test(){
+ offlineTest();
  const car=createCar();
  const server=await startMonitor(car,{port:0});
  try{

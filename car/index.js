@@ -1,11 +1,11 @@
 'use strict';
 // Portable Node entry point. The caller owns sensor acquisition, the clock,
 // actuator I/O and the choice of map file. No file is opened by default.
-const fs=require('node:fs');
 const {Brain}=require('./controller.js');
 const X2=require('./x2.js');
 
 function createCar({mapFile:storeFile=null}={}){
+ const fs=storeFile?require('node:fs'):null;
  let receivedAt=null;
  const observers=new Set();
  let queuedSave=null,saving=null,canSave=true;

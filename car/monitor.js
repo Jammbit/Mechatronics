@@ -7,9 +7,8 @@ const {once}=require('node:events');
 const {homedir}=require('node:os');
 const {spawn,spawnSync}=require('node:child_process');
 const {createInterface}=require('node:readline');
-const {createCar,X2}=require('./index.js');
-const {ranges}=require('./fusion.js');
-const {RES}=require('./geometry.js');
+const {createCar}=require('./index.js');
+const {createFeed}=require('./monitor/feed.js');
 
 async function openKiosk(url,unref=false){
  // A normal Chromium window already open on the Pi can absorb the kiosk launch.
@@ -38,7 +37,6 @@ async function startMonitor(car,{port=8080,kiosk=false,demo=false}={}){
   ['/map.js',['text/javascript',read('map.js')]],
   ['/display.js',['text/javascript',read('display.js')]]
  ]);
- let camera=null,sequence=0,scan=null,motion=null;
  const server=http.createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'");
@@ -46,24 +44,19 @@ async function startMonitor(car,{port=8080,kiosk=false,demo=false}={}){
   if(!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host))return res.writeHead(403).end();
   if(req.method!=='GET')return res.writeHead(405,{Allow:'GET'}).end();
   if(req.url==='/favicon.ico')return res.writeHead(204).end();
-  const fresh=camera&&performance.now()-camera.at<500;
   if(req.url==='/camera'){
-   if(!fresh)return res.writeHead(204).end();
+   const pixels=feed.pixels();
+   if(!pixels)return res.writeHead(204).end();
    res.writeHead(200,{'Content-Type':'application/octet-stream'});
-   return res.end(camera.bytes);
+   return res.end(pixels);
   }
   if(req.url==='/sensors'){
    res.writeHead(200,{'Content-Type':'application/json'});
-   return res.end(JSON.stringify({motion,scan,cameraTime:fresh?camera.time:null}));
+   return res.end(JSON.stringify(feed.sensors()));
   }
   if(req.url==='/telemetry'){
-   const frame=car.snapshot({measured:true});
-   // Saturated ranges are in the cloud for geometry, but are not obstacle hits.
-   const saturation=ranges[X2.maxMM];
-   frame.cloud=frame.cloud.filter(p=>p[2]<saturation);
-   if(frame.front>=saturation)frame.front=null;
    res.writeHead(200,{'Content-Type':'application/json'});
-   return res.end(JSON.stringify({...frame,demo,cellSize:RES,cameraId:fresh?sequence:null}));
+   return res.end(JSON.stringify(feed.telemetry()));
   }
   const file=files.get(req.url);
   if(!file)return res.writeHead(404).end();
@@ -72,17 +65,8 @@ async function startMonitor(car,{port=8080,kiosk=false,demo=false}={}){
  });
  server.listen(port,'127.0.0.1');
  await once(server,'listening');
- const unsubscribe=car.onSample(sample=>{
-  if(!sample){motion=scan=camera=null;return}
-  const {time,ticks,gyroZ,rangeMM,rgba}=sample;
-  motion={time,ticks,gyroZ};
-  if(rangeMM)scan={time,mm:Array.from(rangeMM)};
-  if(rgba){
-   camera={time,at:performance.now(),bytes:Buffer.from(rgba)};
-   sequence++;
-  }
- });
- server.once('close',unsubscribe);
+ const feed=createFeed(car,demo);
+ server.once('close',feed.close);
  const url='http://127.0.0.1:'+server.address().port;
  if(kiosk)openKiosk(url,true).catch(err=>console.error(err.message,'Open',url,'on the Pi desktop.'));
  return server;

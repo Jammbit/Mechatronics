@@ -56,11 +56,18 @@ document.onfullscreenchange=()=>{
  button.setAttribute('aria-label',button.title);
 };
 
+async function readData(name){
+ if(window.offlineDemo)return window.offlineDemo[name]();
+ const response=await fetch('/'+name,{signal:AbortSignal.timeout(800)});
+ if(!response.ok)throw Error('Monitor unavailable');
+ return response.json();
+}
+
 $('inspect').onclick=async()=>{
  $('packet').showModal();
  text('motionData','Reading…');text('rangeData','');text('cameraData','');
  try{
-  const {motion,scan,cameraTime}=await (await fetch('/sensors',{signal:AbortSignal.timeout(800)})).json();
+  const {motion,scan,cameraTime}=await readData('sensors');
   text('motionData',motion?JSON.stringify(motion,null,2)+'\nSeconds · Encoder ticks · Gyro Z in rad/s':'No motion sample');
   text('cameraData',cameraTime===null?'No fresh frame':cameraTime.toFixed(3)+' s · 512 × 210 RGBA');
   const rows=[];
@@ -150,8 +157,7 @@ function drawSensor(){
 async function poll(){
  let next=null;
  try{
-  const response=await fetch('/telemetry',{signal:AbortSignal.timeout(800)});
-  if(response.ok)next=await response.json();
+  next=await readData('telemetry');
  }catch{ /* Retry if the local process restarts. */ }
  if(next||pilot){
   update(next||pilot,!!next);

@@ -1,0 +1,1491 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>RC Lab · Car monitor</title>
+ <style>
+:root {
+ color-scheme:dark;--ink:#101820;--panel:#131e27;--line:#2c3945;--accent:#ff7138;
+ --sea:#5ce2d2;--sub:#a6bbcc;--mono:"Cascadia Mono",Consolas,monospace;
+ --edge:clamp(10px,1.45vw,22px);--gap:clamp(7px,1.15vh,14px);
+ font-size:clamp(12px,min(1.4vw,1.95vh),19px);
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {
+ margin:0;background:var(--ink);color:#f2f6f8;font:1rem/1.35 "Segoe UI",Arial,sans-serif;
+ display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;
+}
+h1,h2 {margin:0;white-space:nowrap;font-weight:650}
+h1 {font-size:1.45rem;letter-spacing:-.045em}
+h2 {font-size:1.08rem;letter-spacing:-.02em}
+svg {width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+button {
+ border:1px solid transparent;color:inherit;font:inherit;font-weight:550;cursor:pointer;
+ display:inline-flex;align-items:center;justify-content:center;gap:.45em;white-space:nowrap;
+ border-radius:.48rem;padding:.46rem .75rem;background:transparent;touch-action:manipulation;
+}
+button:hover {background:#ffffff18}
+button:focus-visible {outline:2px solid var(--accent)}
+button[aria-pressed=true] {color:white;background:#354451}
+button:disabled {opacity:.4;cursor:default}
+button.strong {background:var(--accent);color:#201812}
+button.strong:hover {background:#ff9158}
+header,.logo,.actions,.seg,.row,.status,.tools,.gauge,#strip {display:flex;align-items:center;gap:.7rem}
+header,.row {justify-content:space-between}
+header {height:clamp(48px,8vh,78px);padding:0 var(--edge);border-bottom:1px solid var(--line);flex:none}
+.logo svg {height:2.55rem;width:3rem;color:var(--accent);stroke-width:2.6}
+.logo span {margin-left:.55rem;padding-left:1.2rem;border-left:1px solid #3a4752;color:#b0beca}
+.seg {gap:2px;border:1px solid #33414d;border-radius:.65rem;padding:3px;background:#0c151c;color:#a5b5c1}
+.seg button {font-size:.94rem;padding:.4rem .85rem}
+#inspect {font-size:.9rem;border-color:#3e6869;color:#8ceadf}
+#fullscreen {padding:.48rem;border-color:#394956}
+#demo {color:#ffb373;background:#39291d;border:1px solid #875536;border-radius:5px;text-transform:uppercase;font:bold .77rem var(--mono);letter-spacing:.08em;padding:.34em .6em}
+main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);flex:1;min-height:0}
+.workspace {display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
+#stage {position:relative;overflow:hidden;min-height:0;background:#0c151d}
+#map {position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.status,.tools,#notice {
+ position:absolute;border:1px solid #334451;padding:.6rem .85rem;border-radius:.65rem;color:white;
+ background:#131f2af5;box-shadow:0 3px 9px #0b1d3120;font-size:.93rem;
+}
+.status {left:var(--edge);top:var(--edge);gap:.6rem}
+.status i {height:.6rem;width:.6rem;border-radius:50%;background:var(--sea)}
+.status[data-tone=warn] i {background:#ffb666}
+.status[data-tone=error] i {background:#ff796b}
+.tools {top:var(--edge);right:var(--edge);gap:.28rem;padding:4px;color:#d4dfe3}
+.tools button {padding:.43rem .65rem}
+.tools button[aria-pressed=true] {color:#8af4e6;background:#24504f}
+#driveMode {font-size:.9em;border-left:1px solid #475561;padding-left:.7em;color:var(--sub)}
+#coords {position:absolute;right:var(--edge);bottom:var(--edge);background:#0c151de6;padding:.2rem;white-space:pre}
+#notice {bottom:var(--edge);left:50%;transform:translateX(-50%);color:#ffc691;white-space:nowrap}
+#strip {display:flex;justify-content:space-between;height:clamp(48px,8.4vh,86px);padding:0 var(--edge);border-top:1px solid var(--line)}
+#zoom button {font-size:1.32rem;line-height:1;padding:.4rem .8rem}
+.legend {display:flex;gap:clamp(.7rem,2.25vw,2.4rem);align-items:center;color:#c4d4df;font-size:.93rem}
+.legend span {display:flex;gap:.45em;align-items:center}
+.legend i {display:inline-block;width:.7em;height:.7em;background:#f4b965;border-radius:.15em}
+.legend span:nth-child(2) i {background:#48b5ac}
+.legend span:nth-child(3) i {width:1.4em;height:.22em;background:linear-gradient(90deg,#55e1cc 40%,transparent 40% 60%,#55e1cc 60%)}
+.legend span:nth-child(4) i {width:1.35em;height:.22em;background:#719de4}
+.legend span:nth-child(5) i {background:none;border:2px solid #ff7f44;border-radius:50%;width:.86em;height:.86em}
+aside {
+ display:grid;min-height:0;grid-template-rows:minmax(0,1fr) auto auto auto;
+ background:var(--panel);border-left:1px solid var(--line);
+}
+section {min-height:0;padding:calc(1.5 * var(--gap)) var(--edge);border-bottom:1px solid var(--line)}
+section:last-child {border:0}
+.preview {display:flex;flex-direction:column;gap:var(--gap)}
+.mono,output {font:.89rem var(--mono);color:var(--sub)}
+output {color:var(--sea);white-space:nowrap}
+#preview {display:block;flex:1;width:100%;min-height:0;padding:0;overflow:hidden;background:#0c151d;border:1px solid #394956;cursor:zoom-in}
+#preview:hover {border-color:var(--sea)}
+#sweep,#feed {width:100%;height:100%;display:block}
+#feed {object-fit:contain}
+.sub,#feedSource {font-size:.9rem;color:#b8cbd9}
+.sub {margin-top:var(--gap)}
+.card {font-size:1rem}
+.card+.card {margin-top:1.5vh}
+.card b {font-weight:550}
+.card output {font-size:1.16rem}
+.card #speed {font-size:1.72rem;letter-spacing:-.04em}
+#history {display:block;width:100%;height:5.6vh;margin:.5vh 0}
+.gauge {height:1.6rem;margin-top:var(--gap)}
+.gauge {display:flex;gap:.5em;font-size:.85em;color:var(--sub);font-weight:bold}
+.track {flex:1;height:.62rem;position:relative;background:repeating-linear-gradient(90deg,#647988 0 2%,transparent 2% 7%)}
+.track::before,#marker {position:absolute;top:50%;transform:translate(-50%,-50%);border-radius:2px}
+.track::before {content:"";height:1.03rem;left:50%;width:2px;background:#b8c5cd}
+#marker {height:1.25rem;width:.35rem;background:var(--accent)}
+.metrics {display:grid;grid-template-columns:repeat(3,1fr);gap:var(--gap) .5rem;margin-top:var(--gap);color:var(--sub);font-size:.85rem}
+.metrics small {display:block;white-space:nowrap;font-size:.85rem}
+.metrics b {font:1.2rem var(--mono);letter-spacing:-.04em;color:white}
+#counts {margin-top:.3rem}
+dialog {border-radius:14px;border:1px solid #415361;padding:1.5rem;color:#e9eff4;background:#15222d;width:min(600px,93vw);max-height:90dvh}
+dialog::backdrop {background:#00142180}
+dialog pre {font:.95rem/1.45 var(--mono);border-radius:8px;padding:.9rem;background:#0b131a;color:#9ceadd;overflow:auto}
+dialog p {color:#c8d5df}
+#zoomed {width:min(95vw,960px)}
+#detail {display:block;width:100%;height:64vh;margin-top:1rem;border-radius:6px}
+@media(max-width:1100px) {
+ .logo span {display:none}
+ .row {gap:.35rem}
+ .legend {gap:1.3rem}
+}
+@media(max-width:920px),(max-height:560px) {
+ :root {--edge:10px;--gap:6px}
+ .metrics,.metrics small,.sub {font-size:.82rem}
+ .metrics b {font-size:1.1rem}
+ .metrics {gap:.45rem .2rem}
+ .tools {padding:3px;gap:2px}
+ .tools button {padding:.42rem .56rem}
+ .seg button {padding:.4rem .65rem}
+ .card+.card {margin-top:.65rem}
+ #inspect span {display:none}
+ #inspect {padding:.5rem}
+ #driveMode {display:none}
+ .legend {gap:1rem}
+ section {padding:var(--gap) var(--edge)}
+}
+@media(max-width:740px) {
+ :root {--edge:7px;--gap:5px}
+ header {height:43px;gap:.35rem}
+ main {grid-template-columns:minmax(0,1fr) 30vw}
+ h1,#coords,#scaninfo,#feedSource,.tools svg {display:none}
+ .logo svg {width:2.4rem}
+ .actions {gap:.4rem}
+ .status,.tools {font-size:.82rem;padding:.4rem .48rem}
+ .tools {padding:2px}
+ .tools button {padding:.42rem .4rem}
+ #strip {height:42px;gap:.4rem}
+ #zoom button {padding:.25rem .4rem}
+ #notice {bottom:2.5rem}
+ .metrics {grid-template-columns:repeat(2,1fr)}
+ .memory {display:none}
+ .card,.card output {font-size:.92rem}
+ .card #speed {font-size:1.15rem}
+ #history {height:3.4vh}
+ .gauge {height:1.1rem}
+ .legend {font-size:.78rem;gap:.7em}
+ .legend span {gap:.32em}
+ h2 {font-size:.96rem}
+}
+@media(max-height:390px) {
+ .memory,.preview {display:none}
+ aside {grid-template-rows:auto 1fr}
+ #history {height:5.5vh}
+ .metrics {row-gap:1.8vh}
+}
+@media(orientation:portrait) {
+ main {grid-template-columns:100%;grid-template-rows:minmax(0,1fr) min(33vh,340px)}
+ aside {grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(0,1fr);border:0}
+ .preview {grid-row:span 2}
+ .memory {display:none}
+ .metrics {grid-template-columns:repeat(3,1fr)}
+ .logo span,#driveMode {display:none}
+ #history {height:3vh}
+}
+@media(max-width:465px) {
+ #demo {font-size:.67rem}
+ #views button {font-size:.85rem;padding:.3rem .42rem}
+ .actions {gap:.2rem}
+ #inspect,#fullscreen {padding:.3rem}
+ .preview {display:none}
+ .motion,.readings {grid-row:span 2}
+ .metrics {grid-template-columns:repeat(2,1fr)}
+ #history {height:7vh}
+ .legend {font-size:.74rem}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="logo">
+  <svg viewBox="0 0 46 38"><path d="M3 24v-9l8-2 6-7h14l6 8 6 2v8h-4M16 24h14M12 14h23M23 7v7"/><circle cx="11" cy="25" r="5"/><circle cx="35" cy="25" r="5"/><path d="M5 32h35"/></svg>
+  <h1>RC Lab</h1><span>Car’s map</span>
+ </div>
+ <div class="seg" id="views">
+  <button id="overview" aria-pressed="true">Overview</button>
+  <button id="follow" aria-pressed="false">Follow</button>
+ </div>
+ <div class="actions">
+  <span id="demo" hidden>Demo</span>
+  <button id="inspect" title="Sensor inputs" aria-label="Sensor inputs">
+   <svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>Sensor inputs</span>
+  </button>
+  <button id="fullscreen" aria-label="Enter fullscreen" title="Enter fullscreen">
+   <svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+  </button>
+ </div>
+</header>
+<main>
+ <div class="workspace">
+  <div id="stage">
+   <canvas id="map" aria-label="Car’s map showing position, obstacles, planned route, goal and trail"></canvas>
+   <div class="status"><i></i><strong id="status" role="status">Connecting</strong><span id="driveMode"></span></div>
+   <div class="tools">
+    <button id="laser" aria-pressed="true" title="Toggle LiDAR rays"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l7-7"/></svg>LiDAR</button>
+    <button id="route" aria-pressed="true">Route</button>
+    <button id="trail" aria-pressed="true">Trail</button>
+   </div>
+   <div id="coords" class="mono"></div>
+   <div id="notice" hidden></div>
+  </div>
+  <div id="strip">
+   <div class="legend">
+    <span><i></i>Provisional</span><span><i></i>Saved</span><span><i></i>Route</span><span><i></i>Trail</span><span><i></i>Goal</span>
+   </div>
+   <div id="zoom" class="seg">
+    <button id="out" aria-label="Zoom out">−</button>
+    <button id="in" aria-label="Zoom in">+</button>
+   </div>
+  </div>
+ </div>
+ <aside aria-label="Car telemetry">
+  <section class="preview">
+   <div class="row"><h2 id="feedTitle">LiDAR sweep</h2><span id="feedSource">No scan</span></div>
+   <button id="preview" title="Enlarge sensor view" aria-label="Enlarge sensor view">
+    <canvas id="sweep" aria-label="Car-relative LiDAR scan with forward up"></canvas>
+    <canvas id="feed" width="512" height="210" hidden></canvas>
+   </button>
+  </section>
+  <section class="motion">
+   <div id="gauges">
+    <div class="card">
+     <div class="row"><b>Speed</b><output><span id="speed">—</span> m/s</output></div>
+     <canvas id="history" aria-label="Recent encoder speed"></canvas>
+    </div>
+    <div class="card">
+     <div class="row"><b>Steer target</b><output id="steer">—</output></div>
+     <div class="gauge">L<div class="track"><i id="marker" hidden></i></div>R</div>
+    </div>
+   </div>
+  </section>
+  <section class="readings">
+   <div class="row"><h2>Telemetry</h2><output id="scaninfo"></output></div>
+   <div class="metrics">
+    <div><small>Front range</small><b id="front">—</b> m</div>
+    <div><small>Gyro Z</small><b id="gyro">—</b> °/s</div>
+    <div><small>Travel</small><b id="travel">—</b> m</div>
+    <div><small>Heading</small><b id="heading">—</b></div>
+    <div><small>To goal</small><b id="goal">—</b> m</div>
+    <div><small>Encoder ticks</small><b id="encoder">—</b></div>
+   </div>
+  </section>
+  <section class="memory">
+   <div class="row"><h2>Map memory</h2><output id="known"></output></div>
+   <div class="row sub"><span id="counts"></span><span id="plans"></span></div>
+   <div class="row sub"><span>Scan age <output id="age">—</output></span><span id="fixes"></span></div>
+  </section>
+ </aside>
+</main>
+<dialog id="zoomed">
+ <div class="row"><h2 id="detailTitle">Sensor view</h2><button id="back" class="strong">Done</button></div>
+ <canvas id="detail"></canvas>
+</dialog>
+<dialog id="packet">
+ <div class="row"><h2>Sensor inputs</h2><button id="close" class="strong">Done</button></div>
+ <p>Motion sample</p><pre id="motionData"></pre>
+ <p>Front camera</p><pre id="cameraData"></pre>
+ <p>X2 sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
+ <p>On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
+</dialog>
+<script>
+(()=>{
+ const modules=new Map();
+ function load(name,init){
+  const module={exports:{}};
+  init(module,id=>{
+   const key=id.split('/').pop();
+   if(!modules.has(key))throw Error('Missing offline module '+id);
+   return modules.get(key);
+  });
+  modules.set(name,module.exports);
+ }
+ load("x2.js",function(module,require){
+'use strict';
+// Shared instrument profile only. The viewer and the isolated driver both
+// decode sweep index 0 as forward. Positive scanner angles turn clockwise.
+const X2=(()=>{
+ const samplesPerSecond=3000,hz=6,count=samplesPerSecond/hz;
+ return Object.freeze({
+  samplesPerSecond,hz,count,step:-2*Math.PI/count,minMM:120,maxMM:8000,
+  tilt:Math.PI/180,scanBytes:2*count
+ });
+})();
+if(typeof module!=='undefined')module.exports=X2;
+
+});
+load("geometry.js",function(module,require){
+"use strict";
+// Isolated controller. No scene, room dimensions, starting coordinates or object types.
+// Calibration data describe the car and its instruments, in SI units.
+const X2=require('./x2.js');
+const {PI,sin,cos,floor,abs,round,hypot,min,max}=Math;
+const WB=.268,TRACK=.235,TYRE=.054,LIDAR=.188,TAU=2*PI,DEG=PI/180;
+const RMIN=.62,YAWSTEP=PI/8,STEP=RMIN*YAWSTEP,RANGE=X2.maxMM/1000;
+const clamp=(x,a,b)=>min(b,max(x,a)),distance=(a,b)=>hypot(a[0]-b[0],a[1]-b[1]);
+const offset=(p,x,y=0)=>[p[0]+cos(p[2])*x-sin(p[2])*y,p[1]+sin(p[2])*x+cos(p[2])*y];
+function predict(p,d,dyaw){
+ const a=p[2]+dyaw*.5, l=abs(dyaw)<1e-8?d:d*2*sin(dyaw*.5)/dyaw;
+ return [p[0]+l*cos(a),p[1]+l*sin(a),p[2]+dyaw];
+}
+// Local storage window: 32 m across, centred on the launch point. Unknown space is unmarked.
+const SIDE=320,MID=SIDE/2,RES=.10;
+const key=(x,y)=>(round(x/RES)+MID)+(round(y/RES)+MID)*SIDE;
+const xy=k=>[(k%SIDE-MID)*RES,(floor(k/SIDE)-MID)*RES];
+function valid(p,g){
+ if(abs(p[0])>=15||abs(p[1])>=15||g[key(p[0],p[1])])return false;
+ if(!g.tight||p.length<3)return true;
+ // In a narrow gap test the entire oriented chassis, not just the axle.
+ const u=WB*.5*cos(p[2]),v=WB*.5*sin(p[2]);
+ return !g[key(p[0]+u,p[1]+v)]&&!g[key(p[0]+2*u,p[1]+2*v)];
+}
+const stateKey=p=>16*key(p[0],p[1])+((round(p[2]/YAWSTEP)%16+16)%16);
+const ARRIVAL_RADIUS=.15;
+module.exports={WB,TRACK,TYRE,LIDAR,TAU,DEG,RMIN,YAWSTEP,STEP,RANGE,
+ clamp,distance,offset,predict,SIDE,RES,key,xy,valid,stateKey,ARRIVAL_RADIUS};
+
+});
+load("planner.js",function(module,require){
+'use strict';
+const {abs,round,min,max}=Math;
+const {SIDE,RES,key,distance,STEP,valid,stateKey,ARRIVAL_RADIUS,predict,YAWSTEP}=require('./geometry.js');
+
+class Heap {
+ constructor(){this.a=[]}
+ add(v){const a=this.a;let i=a.length;a.push(v);
+  while(i){let j=(i-1)>>1;if(a[j].f<=v.f)break;a[i]=a[j];i=j}a[i]=v}
+ take(){const a=this.a,out=a[0],e=a.pop();if(!a.length)return out;
+  let i=0,j=1;while(j<a.length){if(j+1<a.length&&a[j+1].f<a[j].f)j++;
+   if(e.f<=a[j].f)break;a[i]=a[j];i=j;j=2*i+1}a[i]=e;return out}
+}
+// Use the car's occupancy grid to estimate how far it is around obstacles.
+// The goal seeds a reverse Dijkstra search. Integer costs of 10 and 14 for
+// axial and diagonal moves allow 15 rotating buckets instead of a second heap.
+const UNKNOWN=0xffffffff;
+const neighbours=[1,-1,SIDE,-SIDE,SIDE+1,SIDE-1,1-SIDE,-1-SIDE];
+function* distances(start,goal,grid){
+ const root=key(goal[0],goal[1]),originKey=key(start[0],start[1]);
+ const costs=new Uint32Array(grid.length).fill(UNKNOWN);
+ const buckets=Array.from({length:15},()=>[]);
+ costs[root]=0;buckets[0].push(root);
+ let pending=1,limit=Infinity,steps=0;
+ for(let d=0;pending&&d<=limit;d++){
+  const bucket=buckets[d%15];
+  while(bucket.length){
+   if(++steps%8192===0)yield;
+   const k=bucket.pop();pending--;
+   if(d!==costs[k])continue;
+   // Leave room behind the car for a turn or a reversing manoeuvre.
+   if(k===originKey)limit=d+200;
+   if(k<SIDE||k>=SIDE*(SIDE-1)||k%SIDE===0||k%SIDE===SIDE-1)continue;
+   for(let j=0;j<8;j++){
+    const m=k+neighbours[j],v=d+(j<4?10:14);
+    if(!grid[m]&&v<costs[m]){
+     costs[m]=v;buckets[v%15].push(m);pending++;
+    }
+   }
+  }
+ }
+ return costs;
+}
+
+// This field only ranks candidates. Every driving arc still needs full
+// clearance, including the intermediate points between grid cells.
+function remaining(p,goal,costs){
+ const d=costs[key(p[0],p[1])];
+ if(d===UNKNOWN)return distance(p,goal)+2;
+ const dx=abs(round(p[0]/RES)-round(goal[0]/RES)),dy=abs(round(p[1]/RES)-round(goal[1]/RES));
+ const detour=max(0,d-10*max(dx,dy)-4*min(dx,dy));
+ // Give a known detour extra weight so the search favours a passable opening.
+ return distance(p,goal)+1.2*detour*RES/10;
+}
+
+// Keep the original Hybrid A* work limit. A generator lets the controller
+// keep receiving samples and respond to a new goal during a long search.
+const PLAN_LIMIT=17000,PLAN_SLICE=240;
+function* plan(start,goal,grid,arc=STEP){
+ if(!valid(goal,grid))return {error:'Goal blocked'};
+ if(!valid(start,grid))return {error:'Low clearance'};
+ const costs=yield* distances(start,goal,grid);
+ if(costs[key(start[0],start[1])]===UNKNOWN)return {error:'No clear route'};
+ const open=new Heap(),best=new Map();
+ open.add({p:start,g:0,f:0,d:1,parent:null});best.set(stateKey(start),0);
+ for(let i=0;open.a.length&&i<PLAN_LIMIT;i++){
+  if(i&&i%PLAN_SLICE===0)yield;
+  const n=open.take();
+  if(n.g>best.get(stateKey(n.p)))continue;
+  if(distance(n.p,goal)<ARRIVAL_RADIUS){
+   const out=[];for(let t=n;t.parent;t=t.parent)out.push({from:t.parent.p,to:t.p,turn:t.turn,d:t.d});
+   return {segments:out.reverse()};
+  }
+  for(let d of [1,-1])for(let turn of [0,1,-1]){
+   const q=predict(n.p,arc*d,YAWSTEP*turn*d);
+   if(!valid(q,grid))continue;
+   const k=stateKey(q);
+   // Prefer another cell of free space for tracking error at a bend.
+   const cell=key(q[0],q[1]);
+   const close=grid[cell-1]||grid[cell+1]||grid[cell-SIDE]||grid[cell+SIDE];
+   const g=n.g+(close ? (arc>STEP ? .22 : .12) : 0)+arc*(d>0?1:1.75)+abs(turn)*.015+(n.d!==d?.75:0)+(n.turn!=null&&n.turn!==turn?.02:0);
+   if(g>=(best.get(k)??Infinity)-1e-7)continue;
+   let ok=true;
+   for(let i=1;i<6;i++)if(!valid(predict(n.p,arc*d*i/6,YAWSTEP*turn*d*i/6),grid)){ok=false;break}
+   if(!ok)continue;
+   best.set(k,g);
+   open.add({p:q,g,f:g+1.32*remaining(q,goal,costs),parent:n,turn,d});
+  }
+ }
+ return {error:open.a.length?'Search limit':'No clear route'};
+}
+
+module.exports={plan};
+
+});
+load("fusion.js",function(module,require){
+'use strict';
+const X2=require('./x2.js');
+const {atan2,round,sin,cos,sqrt,abs,hypot}=Math;
+const {LIDAR,clamp,offset}=require('./geometry.js');
+
+// Incremental scan matching. All coordinates are relative to a previous measured
+// sweep and the controller's own launch-frame pose. No external landmarks.
+const beams=X2.count,scanArray=()=>new Float64Array(beams);
+const usableRange=mm=>mm>=X2.minMM&&mm<X2.maxMM;
+const bearingBin=(x,y)=>(round(atan2(y,x)/X2.step)+beams)%beams;
+// Assumed bench calibration for this example unit. The manufacturer's mean
+// errors alone cannot determine an individual sensor's signed calibration.
+const bench=[[120,120],[140,120],[1020,1000],[1035,1000],[4140,4000],[6210,6000]];
+const ranges=(()=>{
+ const table=new Float64Array(X2.maxMM+1);
+ for(let i=X2.minMM,j=1;i<=X2.maxMM;i++){
+  if(i>bench[j][0]&&j<bench.length-1)j++;
+  const [a,b]=bench[j-1],[c,d]=bench[j];
+  table[i]=(b+(i-a)*(d-b)/(c-a))*cos(X2.tilt)/1000;
+ }
+ return table;
+})();
+class ScanTracker{
+ constructor(){
+  this.reference=null;this.x=scanArray();this.y=scanArray();
+  this.nx=scanArray();this.ny=scanArray();this.indices=new Int16Array(beams);
+  this.px=scanArray();this.py=scanArray();this.ox=scanArray();this.oy=scanArray();
+  this.corrections=0;this.matches=0;this.lastShift=0;this.headingShift=0;
+ }
+ project(mm,t,history){
+  // Express each beam's origin AND endpoint in the scanner frame at t.
+  // Relative wheel/gyro motion is available even before the first ICP fix.
+  const moving=history&&history.length>1,final=moving?history.at(-1).pose:[0,0,0];
+  const c=cos(final[2]),s=sin(final[2]);
+  let j=0;
+  for(let i=0;i<beams;i++){
+   let x=0,y=0,a=0;
+   if(moving){
+    const time=t-(beams-i-.5)/X2.samplesPerSecond;
+    while(j+2<history.length&&history[j+1].time<time)j++;
+    const l=history[j],r=history[j+1],f=clamp((time-l.time)/(r.time-l.time),0,1);
+    const dx=l.pose[0]+(r.pose[0]-l.pose[0])*f-final[0];
+    const dy=l.pose[1]+(r.pose[1]-l.pose[1])*f-final[1];
+    a=l.pose[2]+(r.pose[2]-l.pose[2])*f-final[2];
+    x=dx*c+dy*s+LIDAR*(cos(a)-1);y=-dx*s+dy*c+LIDAR*sin(a);
+   }
+   this.ox[i]=x;this.oy[i]=y;
+   const d=ranges[mm[i]]||0;
+   this.px[i]=x+d*cos(a+i*X2.step);this.py[i]=y+d*sin(a+i*X2.step);
+  }
+ }
+ anchor(mm,pose,t){
+  this.reference={origin:offset(pose,LIDAR),yaw:pose[2],t};
+  this.x.set(this.px);this.y.set(this.py);this.indices.fill(-1);
+  // Fit local surface normals. Skip open space, corners and range jumps.
+  this.nx.fill(0);this.ny.fill(0);
+  for(let i=1;i<beams-1;i++){
+   // The first and last rays are separated by nearly a full revolution in time.
+   const l=i-1,r=i+1;
+   if(!usableRange(mm[l])||!usableRange(mm[i])||!usableRange(mm[r]))continue;
+   const u=this.x[r]-this.x[l],v=this.y[r]-this.y[l],span=sqrt(u*u+v*v);
+   if(span<.005||span>.22)continue;
+   const nx=-v/span,ny=u/span;
+   if(abs((this.x[i]-this.x[l])*nx+(this.y[i]-this.y[l])*ny)>.0025)continue;
+   this.nx[i]=nx;this.ny[i]=ny;
+   this.indices[bearingBin(this.x[i],this.y[i])]=i;
+  }
+ }
+ update(mm,pose,t,history){
+  this.project(mm,t,history);
+  this.lastShift=0;this.headingShift=0;this.matches=0;
+  const ref=this.reference;
+  if(ref&&t-ref.t>0&&t-ref.t<=.32){
+   const c=cos(ref.yaw),s=sin(ref.yaw),dx=pose[0]-ref.origin[0],dy=pose[1]-ref.origin[1];
+   const tx=dx*c+dy*s,ty=-dx*s+dy*c,angle=pose[2]-ref.yaw;
+   if(abs(tx+LIDAR)+abs(ty)+abs(angle)>.0005){
+    const shift=this.fit(mm,tx,ty,angle);
+    if(shift){
+     const [x,y,a]=shift;
+     pose=[pose[0]+x*c-y*s,pose[1]+x*s+y*c,pose[2]+a];
+     this.lastShift=hypot(x,y);this.headingShift=a;
+     if(this.lastShift>.0003||abs(a)>.0003)this.corrections++;
+    }
+   }
+  }
+  this.anchor(mm,pose,t);
+  return pose;
+ }
+ fit(mm,tx,ty,angle){
+  // Project every other return into the previous scanner frame. Linearize
+  // point-to-line residuals about encoder + gyro odometry. Solve for a small
+  // translation and rotation about the rear axle, with a strong gyro prior.
+  const c=cos(angle),s=sin(angle);
+  let xx=0,xy=0,yy=0,xa=0,ya=0,aa=0,bx=0,by=0,ba=0;
+  for(let i=0;i<beams;i+=2){
+   if(!usableRange(mm[i]))continue;
+   const u=LIDAR+this.px[i],v=this.py[i];
+   const rx=u*c-v*s,ry=u*s+v*c,x=tx+rx,y=ty+ry;
+   const j=this.indices[bearingBin(x,y)];
+   if(j<0)continue;
+   const nx=this.nx[j],ny=this.ny[j];
+   const ex=this.x[j]-x,ey=this.y[j]-y,e=nx*ex+ny*ey;
+   if(ex*ex+ey*ey>.0121||abs(e)>.065)continue;
+   const w=1/(1+(e/.025)**2),na=rx*ny-ry*nx;
+   xx+=w*nx*nx;xy+=w*nx*ny;yy+=w*ny*ny;
+   xa+=w*nx*na;ya+=w*ny*na;aa+=w*na*na;
+   bx+=w*nx*e;by+=w*ny*e;ba+=w*na*e;
+   this.matches++;
+  }
+  // A single flat wall cannot constrain travel along it. Keep the motion
+  // estimate unchanged if coverage is poor or the fit is implausibly large.
+  if(this.matches<20||xx+yy<14||xx*yy-xy*xy<.014*(xx+yy)**2)return null;
+  xx+=.6;yy+=.6;aa+=50;
+  const det=xx*yy-xy*xy;
+  const px=(yy*bx-xy*by)/det,py=(xx*by-xy*bx)/det;
+  const ux=(yy*xa-xy*ya)/det,uy=(xx*ya-xy*xa)/det;
+  const a=(ba-px*xa-py*ya)/(aa-ux*xa-uy*ya),x=px-ux*a,y=py-uy*a;
+  if(x*x+y*y>.05*.05||abs(a)>.008)return null;
+  return [x,y,a];
+ }
+}
+
+module.exports={ScanTracker,usableRange,ranges};
+
+});
+load("controller.js",function(module,require){
+'use strict';
+const X2=require('./x2.js');
+const {sin,cos,atan,sqrt,abs,round,hypot,min,max}=Math;
+const {WB,TRACK,TYRE,LIDAR,TAU,DEG,RMIN,YAWSTEP,STEP,RANGE,clamp,distance,
+ offset,predict,SIDE,key,xy,valid,ARRIVAL_RADIUS}=require('./geometry.js');
+const {plan}=require('./planner.js');
+const {ScanTracker,usableRange,ranges}=require('./fusion.js');
+
+const footprint=[],bodyMargin=[];
+// At 10 degrees, the 13 cm range margin spans just 2.3 cm across a surface.
+const minIncidence=sin(10*DEG);
+for(let i=-5;i<=5;i++)for(let j=-5;j<=5;j++){
+ if(hypot(i,j)<=4.56)footprint.push(i+SIDE*j);
+ if(hypot(i,j)<=2.75)bodyMargin.push(i+SIDE*j);
+}
+const stop=()=>({speed:0,steer:0});
+function mapChanged(a,b){
+ for(let i=0;i<a.length;i++)if(a[i]!==b[i])return true;
+ return false;
+}
+function validate(s){
+ if(!s||Object.keys(s).some(k=>!['time','ticks','gyroZ','rangeMM','rgba'].includes(k)))return false;
+ return Number.isFinite(s.time)&&Number.isSafeInteger(s.ticks)&&Number.isFinite(s.gyroZ)&&
+  (!('rangeMM'in s)||(s.rangeMM instanceof Uint16Array&&s.rangeMM.length===X2.count))&&
+  (!('rgba'in s)||(s.rgba instanceof Uint8ClampedArray&&s.rgba.length===512*210*4));
+}
+class Brain{
+ constructor(saved=[]){
+  this.cells=new Map();
+  for(const entry of saved){
+   const [k,x,y]=Array.isArray(entry)?entry:[entry];
+   if(!Number.isInteger(k)||k<0||k>=SIDE*SIDE)continue;
+   const point=Number.isFinite(x)&&Number.isFinite(y)&&key(x,y)===k?[x,y]:null;
+   this.cells.set(k,{keep:true,seen:12,miss:0,start:0,last:0,first:[0,0],point});
+  }
+  this.reset();
+ }
+ reset(){
+  for(let [k,c] of this.cells)if(!c.keep)this.cells.delete(k);else{c.last=0;c.miss=0}
+  this.p=[0,0,0];this.path=[];this.trail=[[0,0,0]];this.goal=null;
+  this.odometer=[0,0,0];this.history=[];this.tracker=new ScanTracker();
+  this.free=new Uint8Array(SIDE*SIDE);
+  this.radius=RMIN;this.arc=STEP;
+  this.trim=0;this.demand=0;this.responseTime=0;this.saturated=0;
+  this.travel=0;this.yaw=0;this.v=0;this.last=null;this.scanTime=-Infinity;this.ticks=0;
+  this.grid=new Uint8Array(SIDE*SIDE);this.grid.tight=false;this.cloud=[];this.origin=[LIDAR,0];
+  this.redraw=true;this.needPlan=false;this.status='Ready';this.manual=false;
+  this.plans=0;this.scans=0;this.cleared=0;this.promoted=0;this.front=RANGE;this.luma=null;
+  this.search=null;this.waiting=null;this.command=stop();this.stalled=0;this.fault=false;
+ }
+ saved(){
+  const out=[];
+  for(const [k,c] of this.cells)if(c.keep)out.push(c.point?[k,...c.point]:k);
+  return out;
+ }
+ operator(m){
+  this.search=null;this.waiting=null;
+  this.trim=0;this.demand=0;this.responseTime=0;this.saturated=0;
+  if(m.action==='start'||m.action==='forget'){
+   if(m.action==='forget')this.cells.clear();
+   this.reset();
+  }
+  if(m.action==='manual'){
+   this.manual=true;this.goal=null;this.path=[];this.command=stop();this.status='Manual';this.needPlan=false;
+  }else if(m.action==='goal'&&Array.isArray(m.goal)&&m.goal.length===2&&m.goal.every(Number.isFinite)){
+   if(this.grid.tight)this.inflate(false);
+   this.manual=false;this.goal=m.goal.slice();this.path=[];this.needPlan=true;
+   this.command=stop();this.status='Planning';this.stalled=0;
+  }
+  this.redraw=true;
+ }
+ integrate(s){
+  if(this.last!==null){
+   const dt=s.time-this.last;
+   if(dt<=0||dt>.15){this.fault=true;return}
+   const a=s.gyroZ*dt;
+   const ds=(s.ticks-this.ticks)*TAU*TYRE/1024+a*TRACK/2;
+   this.p=predict(this.p,ds,a);this.travel+=abs(ds);this.v=ds/dt;
+   // This continuous encoder and gyro estimate also supplies intra-sweep motion.
+   this.odometer=predict(this.odometer,ds,a);
+   // Compare achieved curvature to the previous requested curvature. Both
+   // yaw and speed change sign when reversing. Ignore slow and braking samples.
+   if(!this.manual&&abs(this.v)>.16&&this.command.speed*this.v>0){
+    this.responseTime+=dt;
+    if(this.responseTime>.08){
+     const measured=atan(WB*s.gyroZ/this.v);
+     const error=clamp(this.demand-measured,-.13,.13);
+     if(abs(this.command.steer)<.499||this.command.steer*error<0)
+      this.trim=clamp(this.trim+3.8*error*dt,-.115,.115);
+    }
+   }else this.responseTime=0;
+   // Sustained understeer at full lock means future paths need wider bends.
+   // Only measured turn rate and encoder speed set this flag, never a rig preset.
+   const full=abs(this.command.steer)>.48&&abs(this.v)>.30&&this.responseTime>.12;
+   if(full&&this.command.steer*s.gyroZ*this.v>0&&abs(this.v)>.68*abs(s.gyroZ))
+    this.saturated++;
+   else this.saturated=0;
+   if(this.saturated>=6&&this.radius===RMIN){
+    this.radius=.72;this.needPlan=true;
+   }
+   if(abs(this.v)>.02||abs(this.command.speed)<.1)this.stalled=0;else this.stalled+=dt;
+   if(distance(this.p,this.trail.at(-1))>.045){
+    this.trail.push(this.p.slice());if(this.trail.length>1200)this.trail.shift();
+   }
+  }
+  this.ticks=s.ticks;this.last=s.time;this.yaw=s.gyroZ;
+  this.history.push({time:s.time,pose:this.odometer});
+  while(this.history.length>2&&this.history[1].time<=s.time-1/X2.hz)this.history.shift();
+ }
+ // A ray through a neighbouring part of a 10 cm cell can easily miss a
+ // slender surface. Count a miss only if a valid, longer measured ray went
+ // within 4 mm of the stored point. Where the angular spacing leaves gaps
+ // larger than 9 mm require a near-direct retrace within 2 mm.
+ clearEvidence(point,origin,mm,c,s){
+  const tx=point[0]-origin[0],ty=point[1]-origin[1],r=this.tracker;
+  const x=tx*c+ty*s,y=-tx*s+ty*c;
+  for(let i=0;i<mm.length;i++){
+   if(!usableRange(mm[i]))continue;
+   const dx=r.px[i]-r.ox[i],dy=r.py[i]-r.oy[i],d=ranges[mm[i]];
+   const u=x-r.ox[i],v=y-r.oy[i],dot=u*dx+v*dy;
+   if(dot<=0||dot>=d*(d-.13))continue;
+   const spacing=dot*abs(X2.step)/d;
+   const tolerance=spacing>.009 ? .002 : .004;
+   // Distant negative observations carry less weight. A later hit always
+   // resets this score. Wider ray gaps leave more room for a missed post.
+   if(abs(u*dy-v*dx)<tolerance*d)return min(1,.010/spacing);
+  }
+  return 0;
+ }
+ pointKey(p){
+  const k=key(...p);
+  for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++){
+   const id=k+y*SIDE+x,q=this.cells.get(id)?.point;
+   if(q&&distance(p,q)<.055)return id;
+  }
+  return k;
+ }
+ inflate(tight){
+  this.grid.fill(0);this.grid.tight=tight;
+  const mask=tight?bodyMargin:footprint;
+  for(const k of this.cells.keys())for(const f of mask)this.grid[k+f]=1;
+ }
+ observe(mm,t){
+  let usable=0;
+  for(const d of mm)if(d>=X2.minMM&&d<=X2.maxMM)usable++;
+  if(usable<.75*X2.count)return;
+  const r=this.tracker;
+  this.p=r.update(mm,this.p,t,this.history);
+  // Hits and free traversals are each counted at most once per cell per scan.
+  const hit=new Map(),free=this.free,cloud=[],origin=offset(this.p,LIDAR);
+  const c=cos(this.p[2]),s=sin(this.p[2]);
+  free.fill(0);
+  let front=RANGE,first=0;
+  for(let i=0;i<mm.length;i++){
+   const d=ranges[mm[i]];
+   if(!d)continue;
+   const x=origin[0]+c*r.px[i]-s*r.py[i],y=origin[1]+s*r.px[i]+c*r.py[i];
+   if(min(i,mm.length-i)*abs(X2.step)<=12*DEG)front=min(front,d);
+   cloud.push([x,y,d]);
+   if(!usableRange(mm[i]))continue;
+   const a=origin[0]+c*r.ox[i]-s*r.oy[i],b=origin[1]+s*r.ox[i]+c*r.oy[i];
+   const dx=(x-a)/d,dy=(y-b)/d;
+   for(let j=.11;j<d-.13;j+=.05)free[key(a+dx*j,b+dy*j)]=1;
+   // Find compact foreground clusters, including a single return between
+   // two depth jumps. Keep all other points as ordinary occupied cells.
+   if(!i||!usableRange(mm[i-1])||abs(mm[i]-mm[i-1])>85)first=i;
+   if(i+1<mm.length&&usableRange(mm[i+1])&&abs(mm[i+1]-mm[i])<=85)continue;
+   const left=mm[first-1],right=mm[i+1];
+   const narrow=(!left||left>mm[first]+85)&&(!right||right>mm[i]+85)&&
+      hypot(r.px[i]-r.px[first],r.py[i]-r.py[first])<.075;
+   if(narrow){
+    const u=(r.px[first]+r.px[i])/2,v=(r.py[first]+r.py[i])/2;
+    const p=[origin[0]+c*u-s*v,origin[1]+s*u+c*v];
+    hit.set(this.pointKey(p),p);
+   }else for(let j=first;j<=i;j++){
+    const k=key(origin[0]+c*r.px[j]-s*r.py[j],origin[1]+s*r.px[j]+c*r.py[j]);
+    // Keep the observed span inside this cell for the map display. The
+    // planner still gets just one occupancy update per cell per sweep.
+    let face=hit.get(k);
+    if(Array.isArray(face))continue; // A narrow cluster takes precedence.
+    if(!face){face={start:j,end:j};hit.set(k,face)}
+    face.end=j;
+    if(face.normal===undefined&&(r.nx[j]||r.ny[j]))face.normal=j;
+   }
+  }
+  this.scanTime=t;this.scans++;this.cloud=cloud;this.origin=origin;this.front=front;
+  for(const [k,reading] of hit){
+   let cell=this.cells.get(k);
+   if(!cell){cell={keep:false,seen:0,miss:0,start:t,last:t,first:this.p.slice()};this.cells.set(k,cell)}
+   if(Array.isArray(reading)){
+    if(!cell.point)cell.point=reading;
+   }else{
+    const {start,end,normal}=reading;
+    const u=(r.px[start]+r.px[end])/2,v=(r.py[start]+r.py[end])/2;
+    // Smooth the midpoint across sweeps. At grazing angles a single
+    // return can land at either extreme of the observed span.
+    const x=origin[0]+c*u-s*v,y=origin[1]+s*u+c*v;
+    if(!cell.surface)cell.surface=[x,y];
+    else{
+     const weight=1/min(cell.seen+1,5);
+     cell.surface[0]+=(x-cell.surface[0])*weight;
+     cell.surface[1]+=(y-cell.surface[1])*weight;
+    }
+    if(normal!==undefined){
+     // Rotate the scan matcher's normal into the same launch frame as the grid.
+     cell.nx=c*r.nx[normal]-s*r.ny[normal];
+     cell.ny=s*r.nx[normal]+c*r.ny[normal];
+    }
+   }
+   cell.last=t;cell.seen++;cell.miss=0;
+   // Stationary observations are provisional until seen repeatedly from different poses.
+   if(!cell.keep&&cell.seen>=7&&t-cell.start>=1.2&&distance(cell.first,this.p)>=.38){
+    cell.keep=true;this.promoted++;
+   }
+  }
+  for(const [k,cell] of this.cells){
+   if(!hit.has(k)&&free[k]){
+    if(cell.point)cell.miss+=this.clearEvidence(cell.point,origin,mm,c,s);
+    else if(cell.nx!==undefined){
+     // A grazing ray can cross a corner of the cell without crossing the
+     // surface. Do not count a miss within 10 degrees of its tangent.
+     const [x,y]=xy(k),dx=x-origin[0],dy=y-origin[1];
+     if(abs(dx*cell.nx+dy*cell.ny)>=minIncidence*hypot(dx,dy))cell.miss++;
+    }else cell.miss++;
+   }
+   if(cell.miss>=(cell.keep||cell.point?4:2)||(!cell.keep&&t-cell.last>4.5)){
+    this.cells.delete(k);if(cell.keep)this.cleared++;
+    continue;
+   }
+  }
+  this.inflate(this.grid.tight);
+  if(this.goal&&!this.manual&&this.status!=='Arrived'){
+   if(this.path.length&&(!valid(this.goal,this.grid)||this.path.some(s=>!valid(s.to,this.grid))))this.needPlan=true;
+   // Only retry a failed search when the measured map or position changes.
+   if(this.waiting){
+    const old=this.waiting;
+    if(this.status==='Goal blocked')this.needPlan=valid(this.goal,this.grid);
+    else if(this.status==='Low clearance')this.needPlan=valid(this.p,this.grid);
+    else this.needPlan=distance(old.pose,this.p)>.025||abs(old.pose[2]-this.p[2])>.05||
+      mapChanged(old.grid,this.grid);
+   }
+  }
+  this.redraw=true;
+ }
+ route(){
+  if(!this.search){
+   this.plans++;this.needPlan=false;this.waiting=null;this.path=[];
+   this.status='Planning';this.redraw=true;
+   const pose=this.p.slice(),grid=this.grid.slice();
+   grid.tight=this.grid.tight;
+   this.arc=this.radius*YAWSTEP;
+   this.search={pose,grid,work:plan(pose,this.goal,grid,this.arc)};
+  }
+  const {pose,grid,work}=this.search;
+  const step=work.next();
+  if(!step.done)return;
+  this.search=null;this.redraw=true;
+  const {segments,error}=step.value;
+  if(error&&!grid.tight&&Array.from(this.cells.values()).some(cell=>cell.point)){
+   // The broad circular clearance can seal an otherwise passable aisle.
+   // Retry once with overlapping body discs at each sampled pose.
+   this.inflate(true);this.needPlan=true;return;
+  }
+  if(error){this.status=error;this.waiting={pose,grid};return}
+  for(const s of segments)for(let j=1;j<=6;j++)
+   this.path.push({to:predict(s.from,this.arc*j*s.d/6,s.turn*YAWSTEP*j*s.d/6),d:s.d});
+  // Movement and new ranges may have invalidated a search spanning multiple ticks.
+  if(!valid(this.goal,this.grid)||!valid(this.p,this.grid)||distance(pose,this.p)>.08||abs(pose[2]-this.p[2])>.14||
+     this.path.some(s=>!valid(s.to,this.grid))){
+   this.path=[];this.needPlan=true;return;
+  }
+  this.status=this.path.length?'Navigating':'Arrived';
+ }
+ follow(){
+  if(this.manual){this.status='Manual';return stop()}
+  if(!this.goal)return stop();
+  if(distance(this.p,this.goal)<ARRIVAL_RADIUS){
+   if(this.status!=='Arrived')this.redraw=true;
+   this.path=[];this.search=null;this.waiting=null;this.needPlan=false;this.status='Arrived';return stop()
+  }
+  if(this.needPlan||this.search)this.route();
+  if(!this.path.length)return stop();
+  // Follow the curve from measured odometry. Never copy planned points into p.
+  while(this.path.length){
+   const {to,d}=this.path[0],gap=distance(this.p,to);
+   const along=(to[0]-this.p[0])*cos(to[2])+(to[1]-this.p[1])*sin(to[2]);
+   if(gap>=.048&&(gap>.10||d*along>.02||this.path[1]?.d!==d))break;
+   this.path.shift();
+  }
+  if(!this.path.length||distance(this.p,this.path[0].to)>.19){
+   this.needPlan=true;return stop();
+  }
+  const dir=this.path[0].d;
+  let n=1;
+  while(n<this.path.length&&this.path[n].d===dir)n++;
+  const aim=this.path[min(n-1,5)].to,dx=aim[0]-this.p[0],dy=aim[1]-this.p[1];
+  const side=-dx*sin(this.p[2])+dy*cos(this.p[2]);
+  const curv=clamp(2*side/max(.003,dx*dx+dy*dy),-2.02,2.02);
+  const room=distance(this.p,this.path[0].to)+(n-1)*this.arc/6;
+  const speed=min(dir>0?(this.grid.tight?.42:.78):.36,.8-abs(curv)*.13,sqrt(max(0,3.2*(room-.026))));
+  this.status='Navigating';
+  const demand=atan(curv*WB);
+  if(abs(this.demand-demand)>.1)this.responseTime=0;
+  this.demand=demand;
+  return {speed:dir*speed,steer:clamp(demand+this.trim,-.50,.50)};
+ }
+ sense(s){
+  if(!validate(s))this.fault=true;
+  if(!this.fault)this.integrate(s);
+  if(this.fault){this.status='Sensor fault';return this.command=stop()}
+  if(s.rgba){
+   // Optical diagnostic only. No synthetic masks or identity information.
+   let v=0;for(let i=0;i<s.rgba.length;i+=64)v+=s.rgba[i]*.21+s.rgba[i+1]*.72+s.rgba[i+2]*.07;
+   this.luma=round(v*64/s.rgba.length);
+  }
+  if(s.rangeMM)this.observe(s.rangeMM,s.time);
+  if(s.time-this.scanTime>.32){
+   if(this.status!=='LiDAR timeout')this.redraw=true;
+   this.tracker.reference=null;this.trim=0;
+   this.status='LiDAR timeout';this.search=null;this.waiting=null;this.path=[];this.needPlan=!!this.goal;
+   return this.command=stop();
+  }
+  if(this.stalled>.45){this.path=[];this.search=null;this.status='Motion stalled';this.goal=null;this.redraw=true;return this.command=stop()}
+  return this.command=this.follow();
+ }
+ report(full=false){
+  const data=this.snapshot(full||this.redraw);
+  this.redraw=false;
+  return data;
+ }
+ // The display can read a complete frame without consuming another caller's map update.
+ snapshot(full=true,measured=false){
+  let data={cmd:this.command,status:this.status,est:this.p,v:this.v,ticks:this.ticks,yaw:this.yaw,
+   odometer:this.odometer,radius:this.radius,trim:this.trim,corrections:this.tracker.corrections,
+   matches:this.tracker.matches,shift:this.tracker.lastShift,
+   travel:this.travel,front:this.front,plans:this.plans,scans:this.scans,cleared:this.cleared,
+   age:this.last-this.scanTime,light:this.luma,goal:this.goal,manual:this.manual};
+  if(full){
+   const learned=[],recent=[],points=[];
+   for(const [k,c] of this.cells){
+    const pos=measured&&(c.point||c.surface);
+    (c.keep?learned:recent).push(pos||xy(k));
+    if(c.point)points.push(c.point);
+   }
+   Object.assign(data,{learned,recent,points,cloud:this.cloud,origin:this.origin,path:this.path.map(p=>p.to),trail:this.trail});
+  }
+  return data;
+ }
+}
+
+
+module.exports={Brain};
+
+});
+load("index.js",function(module,require){
+'use strict';
+// Portable Node entry point. The caller owns sensor acquisition, the clock,
+// actuator I/O and the choice of map file. No file is opened by default.
+const {Brain}=require('./controller.js');
+const X2=require('./x2.js');
+
+function createCar({mapFile:storeFile=null}={}){
+ const fs=storeFile?require('node:fs'):null;
+ let receivedAt=null;
+ const observers=new Set();
+ let queuedSave=null,saving=null,canSave=true;
+ let map=[];
+ try{
+   const r=storeFile?JSON.parse(fs.readFileSync(storeFile,'utf8')):{};
+   if((r.version===1||r.version===2)&&Array.isArray(r.cells))map=r.cells;
+ }catch(e){if(e.code!=='ENOENT')canSave=false}
+ const brain=new Brain(map);
+ let previous=JSON.stringify(map);
+
+ // Only the latest queued snapshot is needed. Publish by atomic rename.
+ async function writeMaps(){
+  const tmp=storeFile+'.'+process.pid+'.tmp';
+  try{
+    while(queuedSave!==null){
+      const snapshot=queuedSave;queuedSave=null;
+      await fs.promises.writeFile(tmp,'{"version":2,"cells":'+snapshot+'}');
+      await fs.promises.rename(tmp,storeFile);
+    }
+  }catch{
+    canSave=false;queuedSave=null;
+    await fs.promises.unlink(tmp).catch(()=>{});
+  }finally{saving=null}
+ }
+ function persist(){
+  if(!canSave||!storeFile)return;
+  const s=JSON.stringify(brain.saved());
+  if(previous===s)return;
+  previous=s;queuedSave=s;
+  if(!saving)saving=writeMaps();
+ }
+
+ return {
+  operator(event){
+   brain.operator(event);
+   if(event.action==='forget'||event.action==='start'){
+    receivedAt=null;persist();
+    for(const observer of observers)observer(null);
+   }
+  },
+  sense(sample){
+   receivedAt=performance.now();
+   const scans=brain.scans;
+   const cmd=brain.sense(sample);
+   if(brain.scans!==scans)persist();
+   for(const observer of observers)observer(brain.fault?null:sample);
+   return cmd;
+  },
+  // A monitor may copy fresh inputs before the driver reuses its buffers.
+  // No camera frames or raw sweeps are retained by the controller.
+  onSample(observer){observers.add(observer);return ()=>observers.delete(observer)},
+  // Keep the steering correction consistent with a rejected actuator command.
+  brake(){return brain.command={speed:0,steer:0}},
+  report(full=false){return {...brain.report(full),savedOK:canSave}},
+  // Wall time also advances when the sensor callback stops completely.
+  snapshot({measured=false}={}){return {...brain.snapshot(true,measured),savedOK:canSave,
+   sampleAgeMs:receivedAt===null?null:performance.now()-receivedAt}},
+  saved(){return brain.saved()},
+  async flush(){if(saving)await saving;return canSave}
+ };
+}
+
+module.exports={createCar,X2};
+
+});
+load("demo.js",function(module,require){
+'use strict';
+// Bench preview only. Generate encoder, gyro and X2 samples for an in-memory
+// controller. The display still gets all of its geometry from that controller.
+const {createCar,X2}=require('../index.js');
+const {WB,TRACK,TYRE,LIDAR,TAU,offset,predict}=require('../geometry.js');
+const {ranges}=require('../fusion.js');
+
+// Finite wall segments [x0,y0,x1,y1] in metres, in either endpoint order.
+function box(x,y,w,h){
+ return [[x,y,x+w,y],[x,y+h,x+w,y+h],[x,y,x,y+h],[x+w,y,x+w,y+h]];
+}
+const course=[
+ ...box(-1.2,-2.5,8.6,5),
+ [1.1,-1.2,2.6,.3],[3.15,1.8,5,-.05],
+ ...box(5.4,-1.85,1.2,.65),...box(-.6,1.35,1.4,.5)
+];
+
+// Solve origin + distance * unitRay = start + u * (end - start).
+function rayDistance(x,y,dx,dy,walls){
+ let nearest=Infinity;
+ for(const [x0,y0,x1,y1] of walls){
+  const sx=x1-x0,sy=y1-y0,qx=x0-x,qy=y0-y;
+  const cross=dx*sy-dy*sx;
+  if(Math.abs(cross)<1e-12){
+   // A ray running along a wall can still hit its near endpoint.
+   if(Math.abs(qx*dy-qy*dx)<1e-12){
+    const start=qx*dx+qy*dy,end=start+sx*dx+sy*dy;
+    if(start>0&&start<nearest)nearest=start;
+    if(end>0&&end<nearest)nearest=end;
+   }
+   continue;
+  }
+  const u=(qx*dy-qy*dx)/cross;
+  if(u < -1e-10||u>1+1e-10)continue;
+  const distance=(qx*sy-qy*sx)/cross;
+  if(distance>0&&distance<nearest)nearest=distance;
+ }
+ return nearest;
+}
+
+const framesPerSweep=60/X2.hz;
+function sweep(history,walls){
+ const mm=new Uint16Array(X2.count);
+ for(let i=0;i<mm.length;i++){
+  // Match the controller's rolling scan timing, including turns mid-sweep.
+  const t=(i+.5)*framesPerSweep/mm.length,j=Math.floor(t);
+  const pose=history[j].map((v,k)=>v+(history[j+1][k]-v)*(t-j));
+  const [x,y]=offset(pose,LIDAR);
+  const a=pose[2]+i*X2.step,dx=Math.cos(a),dy=Math.sin(a);
+  const distance=rayDistance(x,y,dx,dy,walls);
+  // Invert the controller's example calibration.
+  let lo=X2.minMM,hi=X2.maxMM;
+  while(lo<hi){
+   const mid=(lo+hi)>>1;
+   if(ranges[mid]<distance)lo=mid+1;else hi=mid;
+  }
+  mm[i]=lo;
+ }
+ return mm;
+}
+
+function createDemo({walls=course,goal=[6.15,.55]}={}){
+ const car=createCar();
+ let pose,ticks,gyroZ,frame,arrived,history;
+ function restart(){
+  car.operator({action:'forget'});
+  car.operator({action:'goal',goal});
+  pose=[0,0,0];ticks=gyroZ=frame=arrived=0;
+  history=Array(framesPerSweep).fill(pose);
+ }
+ restart();
+ function step(){
+  if(arrived>=120||frame>=60*25)restart();
+  const sample={time:frame/60,ticks:Math.round(ticks),gyroZ};
+  history.push(pose);
+  if(frame%framesPerSweep===0){
+   sample.rangeMM=sweep(history,walls);
+   history=[pose];
+  }
+  const {speed,steer}=car.sense(sample);
+  gyroZ=speed*Math.tan(steer)/WB;
+  pose=predict(pose,speed/60,gyroZ/60);
+  ticks+=(speed-gyroZ*TRACK/2)/60*1024/(TAU*TYRE);
+  if(!speed&&car.report().status==='Arrived')arrived++;
+  frame++;
+ }
+ return {car,step,get pose(){return pose.slice()}};
+}
+module.exports={createDemo,rayDistance,course};
+
+});
+load("feed.js",function(module,require){
+'use strict';
+// Both the HTTP monitor and the offline demo show the same sensor data.
+const X2=require('../x2.js');
+const {ranges}=require('../fusion.js');
+const {RES}=require('../geometry.js');
+
+function createFeed(car,demo){
+ let camera=null,sequence=0,scan=null,motion=null;
+ const close=car.onSample(sample=>{
+  if(!sample){motion=scan=camera=null;return}
+  const {time,ticks,gyroZ,rangeMM,rgba}=sample;
+  motion={time,ticks,gyroZ};
+  if(rangeMM)scan={time,mm:Array.from(rangeMM)};
+  if(rgba){
+   camera={time,at:performance.now(),bytes:new Uint8Array(rgba)};
+   sequence++;
+  }
+ });
+ const fresh=()=>camera&&performance.now()-camera.at<500;
+ function telemetry(){
+  const frame=car.snapshot({measured:true});
+  const saturation=ranges[X2.maxMM];
+  frame.cloud=frame.cloud.filter(p=>p[2]<saturation);
+  if(frame.front>=saturation)frame.front=null;
+  return {...frame,demo,cellSize:RES,cameraId:fresh()?sequence:null};
+ }
+ return {close,telemetry,
+  sensors:()=>({motion,scan,cameraTime:fresh()?camera.time:null}),
+  pixels:()=>fresh()?camera.bytes:null};
+}
+
+module.exports={createFeed};
+
+});
+ const demo=modules.get('demo.js').createDemo();
+ window.offlineDemo=modules.get('feed.js').createFeed(demo.car,true);
+ demo.step();
+ setInterval(demo.step,1000/60);
+})();
+</script>
+<script>
+'use strict';
+// Use the simulator's map symbols in the rear axle's launch frame.
+// The display has no access to scene geometry or true vehicle position.
+const {abs,ceil,cos,hypot,max,min,round,sin,PI}=Math;
+const TAU=2*PI,DEG=PI/180;
+const clamp=(v,a,b)=>max(a,min(b,v));
+
+function surface(canvas){
+ const w=canvas.clientWidth,h=canvas.clientHeight;
+ const ratio=min(2,Math.sqrt(2400000/max(1,w*h)));
+ const width=round(w*ratio),height=round(h*ratio);
+ if(canvas.width!==width)canvas.width=width;
+ if(canvas.height!==height)canvas.height=height;
+ const q=canvas.getContext('2d');
+ q.setTransform(ratio,0,0,ratio,0,0);
+ q.fillStyle='#0c151d';q.fillRect(0,0,w,h);
+ return {q,w,h};
+}
+
+// Follow adjacent observations in both directions, then split each chain at
+// corners. A run can change colour without changing its fitted direction.
+function wallGeometry({learned,recent,points=[],cellSize}){
+ const remaining=new Map(),segments=[],dots=[];
+ const key=(x,y)=>x+','+y;
+ const narrow=new Set(points.map(([x,y])=>key(x,y)));
+ function insert([x,y],saved){
+  const i=round(x/cellSize),j=round(y/cellSize);
+  // Older observations loaded from disk only have the centre of the
+  // occupied cell. Their true position may be up to half a diagonal away.
+  const coarse=abs(x-i*cellSize)+abs(y-j*cellSize)<1e-8;
+  const tolerance=cellSize*(coarse?Math.SQRT1_2:.11);
+  remaining.set(key(i,j),{x,y,i,j,saved,tolerance,narrow:narrow.has(key(x,y))});
+ }
+ for(const p of learned)insert(p,true);
+ for(const p of recent)insert(p,false);
+
+ function extend(p){
+  const chain=[];
+  for(;;){
+   let next,nearest=1.8*cellSize;
+   for(let i=p.i-1;i<=p.i+1;i++)for(let j=p.j-1;j<=p.j+1;j++){
+    const n=remaining.get(key(i,j));
+    if(!n||(n.narrow&&p.narrow))continue;
+    const d=hypot(n.x-p.x,n.y-p.y);
+    if(d<nearest){nearest=d;next=n}
+   }
+   if(!next)return chain;
+   remaining.delete(key(next.i,next.j));
+   chain.push(next);p=next;
+  }
+ }
+ function fit(chain,lo,hi){
+  const a=chain[lo],b=chain[hi],dx=b.x-a.x,dy=b.y-a.y;
+  const length2=dx*dx+dy*dy;
+  const project=p=>clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/length2,0,1);
+  let split=-1,worst=0;
+  for(let i=lo+1;i<hi;i++){
+   const p=chain[i],t=project(p);
+   const tolerance=p.tolerance+(1-t)*a.tolerance+t*b.tolerance;
+   const error=hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)-tolerance;
+   if(error>worst){worst=error;split=i}
+  }
+  if(split!==-1){
+   fit(chain,lo,split);fit(chain,split,hi);
+   return;
+  }
+  let x=a.x,y=a.y;
+  for(let i=lo+1;i<=hi;i++){
+   if(chain[i-1].saved===chain[i].saved)continue;
+   const t=(project(chain[i-1])+project(chain[i]))/2;
+   segments.push([x,y,a.x+t*dx,a.y+t*dy,chain[i-1].saved]);
+   x=a.x+t*dx;y=a.y+t*dy;
+  }
+  segments.push([x,y,b.x,b.y,b.saved]);
+ }
+ for(const [id,p] of remaining){
+  remaining.delete(id);
+  const chain=[...extend(p).reverse(),p,...extend(p)];
+  if(chain.length===1)dots.push(p);
+  else fit(chain,0,chain.length-1);
+ }
+ return {segments,dots};
+}
+
+function paintMap(canvas,r,options){
+ const {q,w,h}=surface(canvas);
+ const {est,learned,recent,points,path,trail,goal,cloud,origin,cellSize}=r;
+ const top=clamp(h*.135,42,82),bottom=top*.76;
+ const available=max(1,h-top-bottom);
+ let [cx,cy]=est,k=available*options.zoom/4;
+ if(!options.follow){
+  let x0=cx,x1=cx,y0=cy,y1=cy;
+  function include([x,y]){
+   x0=min(x0,x);x1=max(x1,x);y0=min(y0,y);y1=max(y1,y);
+  }
+  for(const layer of [learned,recent,trail,path,cloud])layer.forEach(include);
+  if(goal)include(goal);
+  cx=(x0+x1)/2;cy=(y0+y1)/2;
+  k=min((w-30)/max(4,x1-x0+.65),available/max(3,y1-y0+.65));
+ }
+ k=max(2,k);
+ const middle=(h+top-bottom)/2,step=k<15?5:k<38?2:k>180?.5:1;
+ q.save();
+ q.translate(w/2-cx*k,middle+cy*k);q.scale(k,-k);
+ q.strokeStyle='#24333e';q.lineWidth=1/k;q.beginPath();
+ const dx=w/(2*k),dy=h/k;
+ for(let i=0;i<=2*dx/step;i++){
+  const x=(ceil((cx-dx)/step)+i)*step;q.moveTo(x,cy-dy);q.lineTo(x,cy+dy);
+ }
+ for(let i=0;i<=2*dy/step;i++){
+  const y=(ceil((cy-dy)/step)+i)*step;q.moveTo(cx-dx,y);q.lineTo(cx+dx,y);
+ }
+ q.stroke();
+ const {segments,dots}=wallGeometry(r);
+ const width=clamp(cellSize*k*.85,2.5,10)/k;
+ q.lineCap='round';q.lineJoin='round';q.lineWidth=width;
+ for(const saved of [false,true]){
+  q.fillStyle=q.strokeStyle=saved?'#48b5ac':'#f4b965';
+  q.beginPath();
+  for(const [x,y,u,v,keep] of segments){
+   if(keep!==saved)continue;
+   q.moveTo(x,y);q.lineTo(u,v);
+  }
+  q.stroke();
+  for(const p of dots)if(p.saved===saved){
+   q.beginPath();q.arc(p.x,p.y,width/2,0,TAU);q.fill();
+  }
+ }
+ if(options.laser&&cloud.length){
+  q.strokeStyle='#39c5ad55';q.lineWidth=.9/k;q.beginPath();
+  cloud.forEach(([x,y],i)=>{
+   if(i%10===0){q.moveTo(...origin);q.lineTo(x,y)}
+  });
+  q.stroke();q.fillStyle='#90f8e8';q.beginPath();
+  const hit=clamp(.018*k,.9,1.8)/k;
+  for(const [x,y] of cloud){q.moveTo(x+hit,y);q.arc(x,y,hit,0,TAU)}
+  q.fill();
+ }
+ q.strokeStyle='#ffe7a9';q.lineWidth=1.5/k;
+ for(const [x,y] of points){
+  q.beginPath();q.arc(x,y,max(.095,4/k),0,TAU);q.stroke();
+ }
+ if(options.trail){
+  q.strokeStyle='#719de4';q.lineWidth=clamp(.045*k,2.1,5)/k;q.beginPath();
+  for(const [x,y] of trail)q.lineTo(x,y);
+  q.lineTo(est[0],est[1]);q.stroke();
+ }
+ if(options.route){
+  const dash=clamp(.16*k,6,18)/k;
+  q.strokeStyle='#55e1cc';q.setLineDash([dash,dash*.65]);q.lineWidth=clamp(.05*k,2.5,6)/k;
+  q.beginPath();q.moveTo(est[0],est[1]);
+  for(const [x,y] of path)q.lineTo(x,y);
+  q.stroke();q.setLineDash([]);
+ }
+ if(goal){
+  const radius=clamp(k*.18,8,19)/k;
+  q.strokeStyle='#ff7f44';q.lineWidth=radius*.26;
+  q.beginPath();q.arc(...goal,radius,0,TAU);q.stroke();
+  q.fillStyle='#ff7f44';q.beginPath();q.arc(...goal,radius*.4,0,TAU);q.fill();
+ }
+ q.translate(est[0],est[1]);q.rotate(est[2]);
+ const marker=clamp(k,40,105)/k;
+ q.scale(marker,marker);q.fillStyle='#fff';q.strokeStyle='#101c23';q.lineWidth=.035;
+ q.beginPath();q.moveTo(.42,0);q.lineTo(-.12,.18);q.lineTo(-.045,0);q.lineTo(-.12,-.18);
+ q.closePath();q.fill();q.stroke();q.restore();
+
+ const length=step*k,y=h-bottom*.45;
+ q.strokeStyle=q.fillStyle='#b8cbd9';q.lineWidth=1.5;
+ q.beginPath();q.moveTo(15,y-5);q.lineTo(15,y);q.lineTo(15+length,y);q.lineTo(15+length,y-5);q.stroke();
+ q.font=clamp(w/55,11,17)+'px sans-serif';q.fillText(step+' m',22+length,y+2);
+}
+
+// Local scan, forward up. Re-project the controller's deskewed returns around
+// the scanner origin. One ring per metre, with no synthetic obstacles.
+function paintSweep(canvas,r,fit=false){
+ const {q,w,h}=surface(canvas);
+ let radius=3.25;
+ if(fit)for(const [u,v] of r.cloud)radius=max(radius,hypot(u-r.origin[0],v-r.origin[1])+.1);
+ const k=min(w,h)/(2*radius),x=w/2,y=h/2;
+ if(k<=0)return;
+ q.strokeStyle='#294451';q.lineWidth=1;
+ for(let i=1;i*k<hypot(w,h)/2;i++){
+  q.beginPath();q.arc(x,y,i*k,0,TAU);q.stroke();
+ }
+ q.beginPath();q.moveTo(x,0);q.lineTo(x,h);q.moveTo(0,y);q.lineTo(w,y);q.stroke();
+ const c=cos(r.est[2]),s=sin(r.est[2]),dot=clamp(k*.08,2,5);
+ q.strokeStyle='#3bdac840';q.beginPath();
+ r.cloud.forEach(([a,b],i)=>{
+  if(i%10)return;
+  const dx=a-r.origin[0],dy=b-r.origin[1];
+  q.moveTo(x,y);q.lineTo(x+k*(s*dx-c*dy),y-k*(c*dx+s*dy));
+ });
+ q.stroke();q.fillStyle='#77e8d7';q.beginPath();
+ for(const [a,b] of r.cloud){
+  const dx=a-r.origin[0],dy=b-r.origin[1],u=x+k*(s*dx-c*dy),v=y-k*(c*dx+s*dy);
+  q.moveTo(u+dot/2,v);q.arc(u,v,dot/2,0,TAU);
+ }
+ q.fill();
+ q.fillStyle='#fff';q.beginPath();q.moveTo(x,y-8);q.lineTo(x-5,y+5);q.lineTo(x,y+3);q.lineTo(x+5,y+5);q.fill();
+}
+if(typeof module!=='undefined')module.exports={wallGeometry};
+
+</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const text=(id,value)=>{$(id).textContent=value??'—'};
+const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
+const feed=$('feed'),fp=feed.getContext('2d',{alpha:false}),speeds=[];
+const options={follow:false,zoom:1,laser:true,route:true,trail:true};
+let pilot,warning='',cameraId=null,liveCamera=false,motionOK=false,scanOK=false;
+
+function redraw(){
+ if(pilot)paintMap($('map'),pilot,options);
+}
+function resize(){
+ const canvas=$('history');
+ canvas.width=canvas.clientWidth*2;canvas.height=canvas.clientHeight*2;
+ if(pilot){redraw();drawSpeed();drawSensor()}
+}
+function drawSpeed(){
+ const canvas=$('history'),q=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+ q.clearRect(0,0,w,h);
+ if(speeds.length<2)return;
+ const low=min(0,...speeds),high=max(1,...speeds);
+ const y=v=>4+(high-v)/(high-low)*(h-8),x=i=>w-5-(speeds.length-1-i)*w/63;
+ q.strokeStyle='#455b6d';q.lineWidth=2;
+ q.beginPath();q.moveTo(0,y(0));q.lineTo(w,y(0));q.stroke();
+ q.beginPath();speeds.forEach((v,i)=>q.lineTo(x(i),y(v)));
+ q.strokeStyle='#5ce2d2';q.lineWidth=3;q.lineJoin='round';q.stroke();
+ q.lineTo(x(speeds.length-1),y(0));q.lineTo(x(0),y(0));q.closePath();
+ q.fillStyle='#5ce2d233';q.fill();
+ q.beginPath();q.arc(x(speeds.length-1),y(speeds.at(-1)),4,0,TAU);q.fillStyle='#5ce2d2';q.fill();
+}
+
+function setView(follow){
+ options.follow=follow;
+ pressed($('overview'),!follow);pressed($('follow'),follow);
+ $('in').disabled=follow&&options.zoom>=4;
+ $('out').disabled=follow&&options.zoom<=.25;
+ redraw();
+}
+$('overview').onclick=()=>setView(false);
+$('follow').onclick=()=>setView(true);
+for(const id of ['laser','trail','route'])$(id).onclick=()=>{
+ options[id]=!options[id];pressed($(id),options[id]);redraw();
+};
+function zoom(factor){
+ options.zoom=clamp(options.zoom*factor,.25,4);
+ setView(true);
+}
+$('in').onclick=()=>zoom(2);$('out').onclick=()=>zoom(.5);
+$('map').onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.001))};
+$('preview').onclick=()=>{$('zoomed').showModal();drawSensor()};
+$('back').onclick=()=>$('zoomed').close();
+$('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+document.onfullscreenchange=()=>{
+ const button=$('fullscreen');
+ button.title=document.fullscreenElement?'Exit fullscreen':'Enter fullscreen';
+ button.setAttribute('aria-label',button.title);
+};
+
+async function readData(name){
+ if(window.offlineDemo)return window.offlineDemo[name]();
+ const response=await fetch('/'+name,{signal:AbortSignal.timeout(800)});
+ if(!response.ok)throw Error('Monitor unavailable');
+ return response.json();
+}
+
+$('inspect').onclick=async()=>{
+ $('packet').showModal();
+ text('motionData','Reading…');text('rangeData','');text('cameraData','');
+ try{
+  const {motion,scan,cameraTime}=await readData('sensors');
+  text('motionData',motion?JSON.stringify(motion,null,2)+'\nSeconds · Encoder ticks · Gyro Z in rad/s':'No motion sample');
+  text('cameraData',cameraTime===null?'No fresh frame':cameraTime.toFixed(3)+' s · 512 × 210 RGBA');
+  const rows=[];
+  if(scan){
+   rows.push(scan.time.toFixed(3)+' s · '+scan.mm.length+' readings'+(scanOK?'':' · Last sweep'));
+   for(let i=0;i<scan.mm.length;i+=10)rows.push((360*i/scan.mm.length).toFixed(1).padStart(5)+'°   '+
+    scan.mm.slice(i,i+10).map(n=>String(n).padStart(4)).join(' '));
+  }
+  text('rangeData',rows.join('\n')||'No sweep received');
+ }catch{text('motionData','Sensor connection unavailable')}
+};
+$('close').onclick=()=>$('packet').close();
+
+function update(r,connected){
+ const waiting=r.sampleAgeMs===null,stopped=r.sampleAgeMs>320,fault=r.status==='Sensor fault';
+ motionOK=connected&&!waiting&&!stopped&&!fault;
+ const age=r.age===null?null:round(1000*r.age+r.sampleAgeMs);
+ scanOK=motionOK&&age!==null&&age<=320;
+ const status=!connected?'Disconnected':waiting?'Waiting for data':fault?r.status:
+  stopped?'Input stopped':!scanOK?'LiDAR timeout':r.status;
+ text('status',status);
+ $('status').parentElement.dataset.tone=!connected||fault||stopped?'error':
+  !scanOK||!['Navigating','Arrived','Manual','Ready'].includes(status)?'warn':'ok';
+ $('demo').hidden=!r.demo;
+ warning=!connected?'Reconnecting…':waiting?'Waiting for samples':
+  !motionOK?'Last known position':!scanOK?'No fresh LiDAR scan':'';
+ text('driveMode',!motionOK?'Standby':r.manual?'Manual':r.goal?'Autopilot':'Idle');
+ text('speed',motionOK?r.v.toFixed(2):null);
+ text('front',scanOK?r.front?.toFixed(2):null);
+ text('age',scanOK?age+' ms':'No scan');
+ text('goal',motionOK&&r.goal?hypot(r.est[0]-r.goal[0],r.est[1]-r.goal[1]).toFixed(2):null);
+ text('heading',motionOK?round(r.est[2]/DEG)+'°':null);
+ text('gyro',motionOK?(r.yaw/DEG).toFixed(1):null);
+ text('travel',motionOK?r.travel.toFixed(2):null);
+ text('encoder',motionOK?r.ticks:null);
+ text('fixes',r.corrections+' LiDAR fixes');text('plans',r.plans+(r.plans===1?' plan':' plans'));
+ text('scaninfo',scanOK?'X2 · '+r.scans+' scans':'No scan');
+ text('coords',motionOK?'x '+r.est[0].toFixed(2)+'  y '+r.est[1].toFixed(2)+' m':'');
+ text('known',r.learned.length+(r.savedOK?' saved':' in memory'));
+ text('counts',r.recent.length+' provisional · '+r.cleared+' cleared');
+ const angle=round(r.cmd.steer/DEG);
+ text('steer',motionOK?abs(angle)+'°'+(angle>0?' L':angle<0?' R':''):null);
+ $('marker').hidden=!motionOK;
+ if(!motionOK||r.travel<pilot?.travel)speeds.length=0;
+ if(motionOK){
+  $('marker').style.left=clamp(50-100*r.cmd.steer,0,100)+'%';
+  speeds.push(r.v);if(speeds.length>64)speeds.shift();
+ }
+ pilot=scanOK?r:{...r,age:Infinity,cloud:[],path:[]};
+ $('notice').hidden=!warning;text('notice',warning);
+ drawSpeed();redraw();
+}
+
+async function onboard(){
+ const id=motionOK?pilot.cameraId:null;
+ if(id!==null&&id!==cameraId){
+  try{
+   const response=await fetch('/camera',{signal:AbortSignal.timeout(400)});
+   if(response.status===200){
+    const pixels=new Uint8ClampedArray(await response.arrayBuffer());
+    fp.putImageData(new ImageData(pixels,512,210),0,0);
+    cameraId=id;
+   }
+  }catch{ /* Show the LiDAR sweep if a camera frame is unavailable. */ }
+ }
+ liveCamera=id!==null&&cameraId===id;
+ if(!liveCamera)cameraId=null;
+}
+function drawSensor(){
+ if(!pilot)return;
+ const title=liveCamera?'Front camera':'LiDAR sweep';
+ text('feedTitle',title);
+ text('feedSource',liveCamera?'Enlarge ↗':scanOK?'1 m rings ↗':'No scan');
+ feed.hidden=!liveCamera;$('sweep').hidden=liveCamera;
+ if(!liveCamera)paintSweep($('sweep'),pilot);
+ if(!$('zoomed').open)return;
+ const detail=$('detail');
+ text('detailTitle',liveCamera?title:scanOK?'LiDAR sweep · 1 m rings · Forward up':'No fresh sweep');
+ if(!liveCamera)paintSweep(detail,pilot,true);
+ else{
+  const {q,w,h}=surface(detail);
+  const ratio=min(w/feed.width,h/feed.height),width=feed.width*ratio,height=feed.height*ratio;
+  q.drawImage(feed,(w-width)/2,(h-height)/2,width,height);
+ }
+}
+
+async function poll(){
+ let next=null;
+ try{
+  next=await readData('telemetry');
+ }catch{ /* Retry if the local process restarts. */ }
+ if(next||pilot){
+  update(next||pilot,!!next);
+  await onboard();
+  drawSensor();
+ }else text('status','Disconnected');
+ setTimeout(poll,next?110:800);
+}
+window.addEventListener('resize',resize);
+resize();poll();
+
+</script>
+</body>
+</html>

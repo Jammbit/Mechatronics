@@ -6,11 +6,13 @@ The controller accepts measured samples and returns steering and speed targets. 
 
 ## Raspberry Pi monitor
 
-On the Pi desktop, open the `car` folder and double-click **Start Car Monitor** (`Start Car Monitor.desktop`). Keep the launcher with the rest of the folder. It needs Node.js 18 or later and Chromium. If the file manager asks, choose **Execute** or **Allow Launching**. If the file lost its executable permission during copying, enable execution under **Properties → Permissions**.
+Extract the ZIP on the Pi and open the new `car` folder. Double-click **Start Car Monitor** (`Start Car Monitor.desktop`) for fullscreen Chromium. Keep the launcher with the rest of the folder. If the file manager asks, choose **Execute** or **Allow Launching**.
 
-The launcher opens an existing local monitor on port 8080, including a live driver or replay. Otherwise it starts the fullscreen **Demo**. Press **Alt+F4** to close the window. A demo started by the launcher stops with its window. An existing driver or replay stays running.
+If you see **Invalid desktop entry** or just want the demo, double-click **Car Monitor Demo.html**. This self-contained file runs the controller and simulated instruments in your browser. It needs no server, internet access, executable permission or Node.js installation. Use the fullscreen button at the top right.
 
-To start the demo manually from a terminal in `car/`, run
+The desktop launcher opens an existing local monitor on port 8080, including a live driver or replay. Otherwise it starts the **Demo**, using the offline file when Node.js 18 or later is unavailable. Press **Alt+F4** to close the window. A demo started by the launcher stops with its window. An existing driver or replay stays running.
+
+To start the demo manually with Node.js 18 or later from a terminal in `car/`, run
 
 ```sh
 node monitor.js --demo --kiosk
@@ -42,7 +44,7 @@ The monitor reads `car.snapshot({measured: true})` without consuming pending map
 
 For a standalone sensor feed, `node monitor.js --kiosk` reads one JSON sample per line from standard input using the fields below. Encode typed arrays as JSON arrays. This mode has its own in-memory controller, discards its command output and waits for readings until a producer supplies them. To see the active goal and route, use the driver integration above.
 
-Run `node monitor.test.cjs` to check the local server, map reporting and demo loop without a browser.
+After changing the controller, demo or display, run `node build-demo.cjs` from `car/` to refresh the offline HTML. Run `node monitor.test.cjs` to check that the file is current and test the local server, map reporting and demo loop.
 
 ### Diagonal walls
 
