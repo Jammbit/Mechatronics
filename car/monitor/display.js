@@ -5,14 +5,12 @@ const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
 const feed=$('feed'),fp=feed.getContext('2d',{alpha:false}),speeds=[];
 const options={follow:false,zoom:1,laser:true,route:true,trail:true};
 let pilot,warning='',cameraId=null,liveCamera=false,motionOK=false,scanOK=false;
-let inputMessage='Select the X2 USB port to begin';
+let inputMessage='';
 if(location.protocol==='file:'&&!window.monitorFeed){
  document.body.classList.add('local');
- window.monitorFeed=scannerFeed();
- connectScanner($('connect'),message=>{inputMessage=message});
+ connectScanner($('connect'),$('scanner'),message=>{inputMessage=message});
  document.querySelector('.legend span').lastChild.textContent='Current sweep';
  document.querySelector('.logo span').textContent='Scanner view';
- if(!navigator.serial)inputMessage='Open in Chromium to connect a USB scanner';
 }
 
 function redraw(){
@@ -99,10 +97,10 @@ function update(r,connected){
  const age=r.age===null?null:round(1000*r.age+r.sampleAgeMs);
  scanOK=(motionOK||r.local&&connected&&!waiting)&&age!==null&&age<=320;
  const status=!connected?'Disconnected':waiting?'Waiting for data':fault?r.status:
-  stopped?'Input stopped':!scanOK?'LiDAR timeout':r.local?'X2 connected':r.status;
+  stopped?'Input stopped':!scanOK?'LiDAR timeout':r.local?r.model+' connected':r.status;
  text('status',status);
  $('status').parentElement.dataset.tone=!connected||fault||stopped?'error':
-  !scanOK||!['Navigating','Arrived','Manual','Ready','X2 connected'].includes(status)?'warn':'ok';
+  !scanOK||(!r.local&&!['Navigating','Arrived','Manual','Ready'].includes(status))?'warn':'ok';
  $('source').hidden=!r.label;text('source',r.label);
  warning=!connected?'Reconnecting…':waiting?'Waiting for samples':
   !motionOK?'Last known position':!scanOK?'No fresh LiDAR scan':'';
@@ -111,7 +109,7 @@ function update(r,connected){
   text('driveMode','USB');
   text('returns',scanOK?r.cloud.length:null);
   text('usbAge',scanOK?age:null);
-  warning=waiting?inputMessage:stopped?'No fresh scan · Check the X2 connection':!r.cloud.length?'No valid returns':'';
+  warning=waiting?inputMessage:stopped?'No fresh scan · Check the '+r.model+' connection':!r.cloud.length?'No valid returns':'';
  }
  text('speed',motionOK?r.v.toFixed(2):null);
  text('front',scanOK?r.front?.toFixed(2):null);
@@ -122,7 +120,7 @@ function update(r,connected){
  text('travel',motionOK?r.travel.toFixed(2):null);
  text('encoder',motionOK?r.ticks:null);
  text('fixes',r.corrections+' LiDAR fixes');text('plans',r.plans+(r.plans===1?' plan':' plans'));
- text('scaninfo',scanOK?'X2 · '+r.scans+' scans':'No scan');
+ text('scaninfo',scanOK?(r.model||'X2')+' · '+r.scans+' scans':'No scan');
  text('coords',motionOK?'x '+r.est[0].toFixed(2)+'  y '+r.est[1].toFixed(2)+' m':'');
  text('known',r.learned.length+(r.savedOK?' saved':' in memory'));
  text('counts',r.recent.length+' provisional · '+r.cleared+' cleared');

@@ -21,7 +21,11 @@
  </div>
  <div class="actions">
   <span id="source" hidden></span>
-  <button id="connect" class="strong" hidden>Connect X2</button>
+  <select id="scanner" aria-label="LiDAR model" hidden>
+   <option value="X2" selected>YDLIDAR X2</option>
+   <option value="A1M8">RPLIDAR A1M8</option>
+  </select>
+  <button id="connect" class="strong" hidden>Connect</button>
   <button id="inspect" title="Sensor inputs" aria-label="Sensor inputs">
    <svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>Sensor inputs</span>
   </button>
@@ -103,7 +107,7 @@
   <p>Motion sample</p><pre id="motionData"></pre>
   <p>Front camera</p><pre id="cameraData"></pre>
  </div>
- <p>X2 sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
+ <p>LiDAR sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
  <p class="driverOnly">On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
  <p class="usbOnly">The white arrow points along the scanner’s zero bearing. The map shows only the latest sweep. Front range uses the nearest return within 12° of zero.</p>
 </dialog>

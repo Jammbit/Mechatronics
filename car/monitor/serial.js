@@ -39,15 +39,53 @@ function x2Decoder(onScan){
  };
 }
 
+// SLAMTEC standard SCAN response. Ignore startup text and any leftover
+// samples until we see the complete response descriptor for this command.
+function rplidarDecoder(onScan,onDescriptor=()=>{}){
+ const descriptor=[0xa5,0x5a,5,0,0,0x40,0x81];
+ let streaming=false,pending=new Uint8Array(),turn=null;
+ return chunk=>{
+  const data=new Uint8Array(pending.length+chunk.length);
+  data.set(pending);data.set(chunk,pending.length);
+  let i=0;
+  while(!streaming&&i+descriptor.length<=data.length){
+   if(!descriptor.every((byte,j)=>data[i+j]===byte)){i++;continue}
+   i+=descriptor.length;
+   streaming=true;
+   onDescriptor();
+  }
+  // Five bytes per measurement. The low sync bits must be complements
+  // and the low bit of the angle word is always set.
+  while(streaming&&i+5<=data.length){
+   const flags=data[i]&3,angleWord=data[i+1]|(data[i+2]<<8);
+   if((flags!==1&&flags!==2)||!(angleWord&1)||angleWord>=360*128){
+    turn=null;i++;continue;
+   }
+   if(flags===1){
+    if(turn?.length>=2)onScan(turn);
+    turn=[];
+   }
+   if(turn){
+    const angle=(angleWord>>1)/64,mm=(data[i+3]|(data[i+4]<<8))/4;
+    turn.push([angle,mm]);
+    if(turn.length>8192)turn=null;
+   }
+   i+=5;
+  }
+  pending=data.slice(i);
+ };
+}
+
 // Direct USB display uses scanner-relative coordinates. Never infer vehicle
 // motion or accumulate a world map from range samples alone.
-function scannerFeed(){
+function scannerFeed(model='X2'){
+ const inRange=model==='A1M8'?mm=>mm>=150&&mm<=12000:mm=>mm>=120&&mm<8000;
  let scan=null,scans=0,cloud=[],front=null;
  function receive(points){
   scan={time:performance.now()/1000,points};
   scans++;cloud=[];front=null;
   for(const [angle,mm] of points){
-   if(mm<120||mm>=8000)continue;
+   if(!inRange(mm))continue;
    const d=mm/1000,a=-angle*Math.PI/180;
    cloud.push([d*Math.cos(a),d*Math.sin(a),d]);
    if(angle<=12||angle>=348)front=Math.min(front??Infinity,d);
@@ -56,54 +94,97 @@ function scannerFeed(){
  function telemetry(){
   const age=scan?performance.now()-1000*scan.time:null;
   const current=age!==null&&age<=320?cloud:[];
-  return {local:true,est:[0,0,0],origin:[0,0],cellSize:.1,scans,front,
+  return {local:true,model,est:[0,0,0],origin:[0,0],cellSize:.1,scans,front:current.length?front:null,
    cloud:current,recent:current,learned:[],points:[],path:[],trail:[],
    sampleAgeMs:age,age:0,cameraId:null};
  }
  return {receive,telemetry,sensors:()=>({motion:null,scan,cameraTime:null})};
 }
 
-function connectScanner(button,report){
- let reader,closing=false;
- button.hidden=false;
+async function readScanner(port,model,receive,report,signal){
+ const a1=model==='A1M8',stop=Uint8Array.of(0xa5,0x25);
+ let reader,writer,timer,received=false,descriptor=false;
+ const cancel=()=>reader?.cancel().catch(()=>{});
+ const onScan=turn=>{clearTimeout(timer);receive(turn)};
+ const decode=a1?rplidarDecoder(onScan,()=>{descriptor=true}):x2Decoder(onScan);
+ try{
+  await port.open({baudRate:115200,bufferSize:16384});
+ }catch(err){
+  if(err.name==='NetworkError')throw Error('Cannot open USB port · Close other readers and check serial permissions');
+  throw err;
+ }
+ try{
+  if(signal.aborted)return;
+  // The A1 USB adapter starts its motor with DTR low. X2 uses DTR high
+  // and streams on its own, so never send RPLIDAR commands to an X2.
+  await port.setSignals({dataTerminalReady:!a1});
+  if(a1){
+   writer=port.writable.getWriter();
+   await writer.write(stop);
+   await new Promise(resolve=>setTimeout(resolve,500));
+   if(signal.aborted)return;
+   await writer.write(Uint8Array.of(0xa5,0x20)); // standard SCAN
+  }
+  if(signal.aborted)return;
+  reader=port.readable.getReader();
+  signal.addEventListener('abort',cancel);
+  timer=setTimeout(()=>{
+   if(!received)report('No USB data · Check the selected port, cable and scanner power');
+   else if(a1&&descriptor)report('A1M8 replied but no full turn · Check that the scanner spins');
+   else report('USB data received but no '+model+' scans · Check the model and port');
+  },3500);
+  while(!signal.aborted){
+   const {value,done}=await reader.read();
+   if(done)break;
+   if(value.length){received=true;decode(value)}
+  }
+ }finally{
+  clearTimeout(timer);
+  signal.removeEventListener('abort',cancel);
+  reader?.releaseLock();
+  if(writer){
+   await writer.write(stop).catch(()=>{});
+   writer.releaseLock();
+  }
+  await port.setSignals({dataTerminalReady:a1}).catch(()=>{});
+  await port.close().catch(()=>{});
+ }
+}
+
+function connectScanner(button,selector,report){
+ let connection;
+ button.hidden=selector.hidden=false;
+ selector.onchange=()=>{
+  window.monitorFeed=scannerFeed(selector.value);
+  report(navigator.serial?'Select Connect and choose the '+selector.value+' USB port':
+   'Open in Chromium to connect a USB scanner');
+ };
+ selector.onchange();
+ window.addEventListener('pagehide',()=>connection?.abort());
  button.onclick=async()=>{
   button.disabled=true;
-  if(reader){
-   closing=true;
-   await reader.cancel().catch(()=>{});
+  if(connection){
+   connection.abort();
    return;
   }
-  let port,opened=false;
+  selector.disabled=true;
+  const model=selector.value;
   try{
    if(!navigator.serial)throw Error('Open this file in Chromium to use USB serial.');
-   port=await navigator.serial.requestPort();
-   await port.open({baudRate:115200});
-   opened=true;
-   await port.setSignals({dataTerminalReady:true});
-   reader=port.readable.getReader();
-   const feed=scannerFeed(),decode=x2Decoder(feed.receive);
-   window.monitorFeed=feed;
-   report('Waiting for X2 scans');
-   button.textContent='Disconnect X2';button.disabled=false;
-   while(!closing){
-    const {value,done}=await reader.read();
-    if(done)break;
-    decode(value);
-   }
-   report(closing?'Select the X2 USB port to begin':'X2 disconnected');
+   const port=await navigator.serial.requestPort();
+   connection=new AbortController();
+   report('Waiting for '+model+' scans');
+   button.textContent='Disconnect';button.disabled=false;
+   await readScanner(port,model,window.monitorFeed.receive,report,connection.signal);
+   report(model+' disconnected · Select Connect to try again');
   }catch(err){
    report(err.name==='NotFoundError'?'No port selected':err.message);
   }finally{
-   if(reader)reader.releaseLock();
-   if(opened){
-    await port.setSignals({dataTerminalReady:false}).catch(()=>{});
-    await port.close().catch(()=>{});
-   }
-   window.monitorFeed=scannerFeed();
-   reader=null;closing=false;
-   button.textContent='Connect X2';button.disabled=false;
+   window.monitorFeed=scannerFeed(model);
+   connection=null;
+   button.textContent='Connect';button.disabled=selector.disabled=false;
   }
  };
 }
 
-if(typeof module!=='undefined')module.exports={x2Decoder,scannerFeed};
+if(typeof module!=='undefined')module.exports={x2Decoder,rplidarDecoder,scannerFeed,readScanner};

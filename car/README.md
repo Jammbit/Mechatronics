@@ -6,11 +6,21 @@ The `car/` folder runs from live inputs only. Keep the folder together when copy
 
 1. Extract the project to a new folder. Open `car/` and double-click **Start Car Monitor**. If prompted, choose **Execute** or **Allow Launching**.
 2. With a running controller on port 8080, the launcher opens its map and telemetry. Otherwise it opens **Car Monitor.html** for direct USB input. You can also open that file directly in Chromium.
-3. For direct input, choose **Connect X2** and select the YDLIDAR X2 USB adapter in the browser prompt. The display waits for complete scans. Use **Disconnect X2** to release the port and **Alt+F4** to close the window.
+3. For direct input, leave **YDLIDAR X2** selected or switch to **RPLIDAR A1M8**. Click **Connect**, then choose the scanner's USB adapter in the browser prompt. The monitor displays the first complete turn it receives.
+4. Use **Disconnect** to stop the scanner and release the port before switching models or closing the window with **Alt+F4**.
 
 ### Direct USB input
 
-This view needs Chromium with [Web Serial](https://developer.chrome.com/docs/capabilities/serial), access to the serial port and an X2 with its zero bearing pointing forward. It runs without a Node server. Select only the scanner's port. The reader uses the [X2 configuration](https://github.com/YDLIDAR/ydlidar_ros2_driver/blob/master/params/X2.yaml) at 115200 baud and DTR for scanner motor control. It checks [YDLIDAR packets](https://github.com/YDLIDAR/YDLidar-SDK/blob/master/doc/YDLidar-SDK-Communication-Protocol.md) and shows the most recent turn. The arrow marks the scanner's forward axis. It points right on the map and up on the sweep. Readings disappear after 320 ms without a fresh sweep.
+This view needs Chromium with [Web Serial](https://developer.chrome.com/docs/capabilities/serial) and access to the scanner's USB serial adapter. It runs without a Node server. Choose the model before connecting because the adapters use opposite motor signals.
+
+| Model | USB connection |
+|---|---|
+| YDLIDAR X2 (default) | Uses the [X2 serial settings](https://github.com/YDLIDAR/ydlidar_ros2_driver/blob/master/params/X2.yaml) at 115200 baud and checks the [packet checksum](https://github.com/YDLIDAR/YDLidar-SDK/blob/master/doc/YDLidar-SDK-Communication-Protocol.md). No scan command is sent. |
+| RPLIDAR A1M8 | Uses the standard SLAMTEC USB adapter at [115200 baud](https://github.com/Slamtec/sllidar_ros2/blob/main/launch/sllidar_a1_launch.py), [controls the scanner motor with DTR](https://github.com/Slamtec/rplidar_sdk/blob/master/sdk/src/sl_lidar_driver.cpp#L905-L916) and requests [standard SCAN packets](https://bucket.download.slamtec.com/f010c72be308cdc618e91746d643278185ed02b2/LR001_SLAMTEC_rplidar_protocol_v2.2_en.pdf#page=16). |
+
+Point the scanner's zero bearing forward. It points right on the map and up on the sweep. Only the latest turn is shown. Readings disappear after 320 ms without a fresh sweep. **Sensor inputs** shows the raw angles and distances from the last complete turn.
+
+If the map stays empty, wait a few seconds for the connection message. For **No USB data**, check scanner power, the data cable and the selected port. If bytes arrive without scans, disconnect and check the model and port. If the A1M8 replies without completing a turn, check that its head is spinning.
 
 If the browser cannot open the port, check that the Pi user has serial access and that no other program owns the device. If the scanner is already in use by the controller, open [its monitor](http://127.0.0.1:8080) instead. The shortcut uses `curl` to find it.
 

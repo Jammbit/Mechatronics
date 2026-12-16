@@ -40,6 +40,8 @@ header {height:clamp(48px,8vh,78px);padding:0 var(--edge);border-bottom:1px soli
 .seg {gap:2px;border:1px solid #33414d;border-radius:.65rem;padding:3px;background:#0c151c;color:#a5b5c1}
 .seg button {font-size:.94rem;padding:.4rem .85rem}
 #inspect {font-size:.9rem;border-color:#3e6869;color:#8ceadf}
+#scanner {border:1px solid #455b6d;border-radius:.48rem;background:#1c2b37;color:inherit;font:inherit;padding:.45rem;cursor:pointer}
+#scanner:disabled {opacity:.7;cursor:default}
 #fullscreen {padding:.48rem;border-color:#394956}
 #source {color:#ffb373;background:#39291d;border:1px solid #875536;border-radius:5px;text-transform:uppercase;font:bold .77rem var(--mono);letter-spacing:.08em;padding:.34em .6em}
 main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);flex:1;min-height:0}
@@ -169,7 +171,12 @@ dialog p {color:#c8d5df}
  .logo span,#driveMode {display:none}
  #history {height:3vh}
 }
+@media(max-width:520px) {
+ .local .logo {display:none}
+}
 @media(max-width:465px) {
+ .local #scanner {font-size:.85rem;padding:.36rem .16rem}
+ .local #connect {font-size:.9rem;padding:.44rem}
  #source {font-size:.67rem}
  #views button {font-size:.85rem;padding:.3rem .42rem}
  .actions {gap:.2rem}
@@ -179,6 +186,10 @@ dialog p {color:#c8d5df}
  .metrics {grid-template-columns:repeat(2,1fr)}
  #history {height:7vh}
  .legend {font-size:.74rem}
+}
+@media(max-width:380px) {
+ .local #views {display:none}
+ .local .actions {width:100%;justify-content:space-between}
 }
 </style>
 </head>
@@ -194,7 +205,11 @@ dialog p {color:#c8d5df}
  </div>
  <div class="actions">
   <span id="source" hidden></span>
-  <button id="connect" class="strong" hidden>Connect X2</button>
+  <select id="scanner" aria-label="LiDAR model" hidden>
+   <option value="X2" selected>YDLIDAR X2</option>
+   <option value="A1M8">RPLIDAR A1M8</option>
+  </select>
+  <button id="connect" class="strong" hidden>Connect</button>
   <button id="inspect" title="Sensor inputs" aria-label="Sensor inputs">
    <svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>Sensor inputs</span>
   </button>
@@ -276,7 +291,7 @@ dialog p {color:#c8d5df}
   <p>Motion sample</p><pre id="motionData"></pre>
   <p>Front camera</p><pre id="cameraData"></pre>
  </div>
- <p>X2 sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
+ <p>LiDAR sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
  <p class="driverOnly">On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
  <p class="usbOnly">The white arrow points along the scanner’s zero bearing. The map shows only the latest sweep. Front range uses the nearest return within 12° of zero.</p>
 </dialog>
@@ -1333,14 +1348,12 @@ const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
 const feed=$('feed'),fp=feed.getContext('2d',{alpha:false}),speeds=[];
 const options={follow:false,zoom:1,laser:true,route:true,trail:true};
 let pilot,warning='',cameraId=null,liveCamera=false,motionOK=false,scanOK=false;
-let inputMessage='Select the X2 USB port to begin';
+let inputMessage='';
 if(location.protocol==='file:'&&!window.monitorFeed){
  document.body.classList.add('local');
- window.monitorFeed=scannerFeed();
- connectScanner($('connect'),message=>{inputMessage=message});
+ connectScanner($('connect'),$('scanner'),message=>{inputMessage=message});
  document.querySelector('.legend span').lastChild.textContent='Current sweep';
  document.querySelector('.logo span').textContent='Scanner view';
- if(!navigator.serial)inputMessage='Open in Chromium to connect a USB scanner';
 }
 
 function redraw(){
@@ -1427,10 +1440,10 @@ function update(r,connected){
  const age=r.age===null?null:round(1000*r.age+r.sampleAgeMs);
  scanOK=(motionOK||r.local&&connected&&!waiting)&&age!==null&&age<=320;
  const status=!connected?'Disconnected':waiting?'Waiting for data':fault?r.status:
-  stopped?'Input stopped':!scanOK?'LiDAR timeout':r.local?'X2 connected':r.status;
+  stopped?'Input stopped':!scanOK?'LiDAR timeout':r.local?r.model+' connected':r.status;
  text('status',status);
  $('status').parentElement.dataset.tone=!connected||fault||stopped?'error':
-  !scanOK||!['Navigating','Arrived','Manual','Ready','X2 connected'].includes(status)?'warn':'ok';
+  !scanOK||(!r.local&&!['Navigating','Arrived','Manual','Ready'].includes(status))?'warn':'ok';
  $('source').hidden=!r.label;text('source',r.label);
  warning=!connected?'Reconnecting…':waiting?'Waiting for samples':
   !motionOK?'Last known position':!scanOK?'No fresh LiDAR scan':'';
@@ -1439,7 +1452,7 @@ function update(r,connected){
   text('driveMode','USB');
   text('returns',scanOK?r.cloud.length:null);
   text('usbAge',scanOK?age:null);
-  warning=waiting?inputMessage:stopped?'No fresh scan · Check the X2 connection':!r.cloud.length?'No valid returns':'';
+  warning=waiting?inputMessage:stopped?'No fresh scan · Check the '+r.model+' connection':!r.cloud.length?'No valid returns':'';
  }
  text('speed',motionOK?r.v.toFixed(2):null);
  text('front',scanOK?r.front?.toFixed(2):null);
@@ -1450,7 +1463,7 @@ function update(r,connected){
  text('travel',motionOK?r.travel.toFixed(2):null);
  text('encoder',motionOK?r.ticks:null);
  text('fixes',r.corrections+' LiDAR fixes');text('plans',r.plans+(r.plans===1?' plan':' plans'));
- text('scaninfo',scanOK?'X2 · '+r.scans+' scans':'No scan');
+ text('scaninfo',scanOK?(r.model||'X2')+' · '+r.scans+' scans':'No scan');
  text('coords',motionOK?'x '+r.est[0].toFixed(2)+'  y '+r.est[1].toFixed(2)+' m':'');
  text('known',r.learned.length+(r.savedOK?' saved':' in memory'));
  text('counts',r.recent.length+' provisional · '+r.cleared+' cleared');
