@@ -7,6 +7,8 @@ const {plan}=require('./planner.js');
 const {ScanTracker,usableRange,ranges}=require('./fusion.js');
 
 const footprint=[],bodyMargin=[];
+// At 10 degrees, the 13 cm range margin spans just 2.3 cm across a surface.
+const minIncidence=sin(10*DEG);
 for(let i=-5;i<=5;i++)for(let j=-5;j<=5;j++){
  if(hypot(i,j)<=4.56)footprint.push(i+SIDE*j);
  if(hypot(i,j)<=2.75)bodyMargin.push(i+SIDE*j);
@@ -172,22 +174,55 @@ class Brain{
     hit.set(this.pointKey(p),p);
    }else for(let j=first;j<=i;j++){
     const k=key(origin[0]+c*r.px[j]-s*r.py[j],origin[1]+s*r.px[j]+c*r.py[j]);
-    if(!hit.has(k))hit.set(k,null);
+    // Keep the observed span inside this cell for the map display. The
+    // planner still gets just one occupancy update per cell per sweep.
+    let face=hit.get(k);
+    if(Array.isArray(face))continue; // A narrow cluster takes precedence.
+    if(!face){face={start:j,end:j};hit.set(k,face)}
+    face.end=j;
+    if(face.normal===undefined&&(r.nx[j]||r.ny[j]))face.normal=j;
    }
   }
   this.scanTime=t;this.scans++;this.cloud=cloud;this.origin=origin;this.front=front;
-  for(const [k,point] of hit){
-   let c=this.cells.get(k);
-   if(!c){c={keep:false,seen:0,miss:0,start:t,last:t,first:this.p.slice()};this.cells.set(k,c)}
-   if(point&&!c.point)c.point=point;
-   c.last=t;c.seen++;c.miss=0;
+  for(const [k,reading] of hit){
+   let cell=this.cells.get(k);
+   if(!cell){cell={keep:false,seen:0,miss:0,start:t,last:t,first:this.p.slice()};this.cells.set(k,cell)}
+   if(Array.isArray(reading)){
+    if(!cell.point)cell.point=reading;
+   }else{
+    const {start,end,normal}=reading;
+    const u=(r.px[start]+r.px[end])/2,v=(r.py[start]+r.py[end])/2;
+    // Smooth the midpoint across sweeps. At grazing angles a single
+    // return can land at either extreme of the observed span.
+    const x=origin[0]+c*u-s*v,y=origin[1]+s*u+c*v;
+    if(!cell.surface)cell.surface=[x,y];
+    else{
+     const weight=1/min(cell.seen+1,5);
+     cell.surface[0]+=(x-cell.surface[0])*weight;
+     cell.surface[1]+=(y-cell.surface[1])*weight;
+    }
+    if(normal!==undefined){
+     // Rotate the scan matcher's normal into the same launch frame as the grid.
+     cell.nx=c*r.nx[normal]-s*r.ny[normal];
+     cell.ny=s*r.nx[normal]+c*r.ny[normal];
+    }
+   }
+   cell.last=t;cell.seen++;cell.miss=0;
    // Stationary observations are provisional until seen repeatedly from different poses.
-   if(!c.keep&&c.seen>=7&&t-c.start>=1.2&&distance(c.first,this.p)>=.38){
-    c.keep=true;this.promoted++;
+   if(!cell.keep&&cell.seen>=7&&t-cell.start>=1.2&&distance(cell.first,this.p)>=.38){
+    cell.keep=true;this.promoted++;
    }
   }
   for(const [k,cell] of this.cells){
-   if(!hit.has(k)&&free[k])cell.miss+=cell.point?this.clearEvidence(cell.point,origin,mm,c,s):1;
+   if(!hit.has(k)&&free[k]){
+    if(cell.point)cell.miss+=this.clearEvidence(cell.point,origin,mm,c,s);
+    else if(cell.nx!==undefined){
+     // A grazing ray can cross a corner of the cell without crossing the
+     // surface. Do not count a miss within 10 degrees of its tangent.
+     const [x,y]=xy(k),dx=x-origin[0],dy=y-origin[1];
+     if(abs(dx*cell.nx+dy*cell.ny)>=minIncidence*hypot(dx,dy))cell.miss++;
+    }else cell.miss++;
+   }
    if(cell.miss>=(cell.keep||cell.point?4:2)||(!cell.keep&&t-cell.last>4.5)){
     this.cells.delete(k);if(cell.keep)this.cleared++;
     continue;
@@ -289,19 +324,25 @@ class Brain{
   return this.command=this.follow();
  }
  report(full=false){
+  const data=this.snapshot(full||this.redraw);
+  this.redraw=false;
+  return data;
+ }
+ // The display can read a complete frame without consuming another caller's map update.
+ snapshot(full=true,measured=false){
   let data={cmd:this.command,status:this.status,est:this.p,v:this.v,ticks:this.ticks,yaw:this.yaw,
    odometer:this.odometer,radius:this.radius,trim:this.trim,corrections:this.tracker.corrections,
    matches:this.tracker.matches,shift:this.tracker.lastShift,
    travel:this.travel,front:this.front,plans:this.plans,scans:this.scans,cleared:this.cleared,
    age:this.last-this.scanTime,light:this.luma,goal:this.goal,manual:this.manual};
-  if(full||this.redraw){
+  if(full){
    const learned=[],recent=[],points=[];
    for(const [k,c] of this.cells){
-    (c.keep?learned:recent).push(xy(k));
+    const pos=measured&&(c.point||c.surface);
+    (c.keep?learned:recent).push(pos||xy(k));
     if(c.point)points.push(c.point);
    }
    Object.assign(data,{learned,recent,points,cloud:this.cloud,origin:this.origin,path:this.path.map(p=>p.to),trail:this.trail});
-   this.redraw=false;
   }
   return data;
  }

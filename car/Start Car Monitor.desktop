@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Start Car Monitor
+Comment=Open the local car monitor or start the fullscreen driving demo
+Icon=utilities-system-monitor
+Exec=node -e "const file=process.argv[1]||process.env.GIO_LAUNCHED_DESKTOP_FILE||require('fs').realpathSync('Start Car Monitor.desktop');require('module').createRequire(file)('./monitor.js').launchDesktop()" %k
+Terminal=false
+Categories=Utility;

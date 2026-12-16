@@ -6,6 +6,8 @@ const {Brain}=require('./controller.js');
 const X2=require('./x2.js');
 
 function createCar({mapFile:storeFile=null}={}){
+ let receivedAt=null;
+ const observers=new Set();
  let queuedSave=null,saving=null,canSave=true;
  let map=[];
  try{
@@ -40,17 +42,28 @@ function createCar({mapFile:storeFile=null}={}){
  return {
   operator(event){
    brain.operator(event);
-   if(event.action==='forget'||event.action==='start')persist();
+   if(event.action==='forget'||event.action==='start'){
+    receivedAt=null;persist();
+    for(const observer of observers)observer(null);
+   }
   },
   sense(sample){
+   receivedAt=performance.now();
    const scans=brain.scans;
    const cmd=brain.sense(sample);
    if(brain.scans!==scans)persist();
+   for(const observer of observers)observer(brain.fault?null:sample);
    return cmd;
   },
+  // A monitor may copy fresh inputs before the driver reuses its buffers.
+  // No camera frames or raw sweeps are retained by the controller.
+  onSample(observer){observers.add(observer);return ()=>observers.delete(observer)},
   // Keep the steering correction consistent with a rejected actuator command.
   brake(){return brain.command={speed:0,steer:0}},
   report(full=false){return {...brain.report(full),savedOK:canSave}},
+  // Wall time also advances when the sensor callback stops completely.
+  snapshot({measured=false}={}){return {...brain.snapshot(true,measured),savedOK:canSave,
+   sampleAgeMs:receivedAt===null?null:performance.now()-receivedAt}},
   saved(){return brain.saved()},
   async flush(){if(saving)await saving;return canSave}
  };

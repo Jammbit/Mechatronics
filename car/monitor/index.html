@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>RC Lab · Car monitor</title>
+ <link rel="stylesheet" href="/screen.css">
+ <script src="/map.js" defer></script>
+ <script src="/display.js" defer></script>
+</head>
+<body>
+<header>
+ <div class="logo">
+  <svg viewBox="0 0 46 38"><path d="M3 24v-9l8-2 6-7h14l6 8 6 2v8h-4M16 24h14M12 14h23M23 7v7"/><circle cx="11" cy="25" r="5"/><circle cx="35" cy="25" r="5"/><path d="M5 32h35"/></svg>
+  <h1>RC Lab</h1><span>Car’s map</span>
+ </div>
+ <div class="seg" id="views">
+  <button id="overview" aria-pressed="true">Overview</button>
+  <button id="follow" aria-pressed="false">Follow</button>
+ </div>
+ <div class="actions">
+  <span id="demo" hidden>Demo</span>
+  <button id="inspect" title="Sensor inputs" aria-label="Sensor inputs">
+   <svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>Sensor inputs</span>
+  </button>
+  <button id="fullscreen" aria-label="Enter fullscreen" title="Enter fullscreen">
+   <svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+  </button>
+ </div>
+</header>
+<main>
+ <div class="workspace">
+  <div id="stage">
+   <canvas id="map" aria-label="Car’s map showing position, obstacles, planned route, goal and trail"></canvas>
+   <div class="status"><i></i><strong id="status" role="status">Connecting</strong><span id="driveMode"></span></div>
+   <div class="tools">
+    <button id="laser" aria-pressed="true" title="Toggle LiDAR rays"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l7-7"/></svg>LiDAR</button>
+    <button id="route" aria-pressed="true">Route</button>
+    <button id="trail" aria-pressed="true">Trail</button>
+   </div>
+   <div id="coords" class="mono"></div>
+   <div id="notice" hidden></div>
+  </div>
+  <div id="strip">
+   <div class="legend">
+    <span><i></i>Provisional</span><span><i></i>Saved</span><span><i></i>Route</span><span><i></i>Trail</span><span><i></i>Goal</span>
+   </div>
+   <div id="zoom" class="seg">
+    <button id="out" aria-label="Zoom out">−</button>
+    <button id="in" aria-label="Zoom in">+</button>
+   </div>
+  </div>
+ </div>
+ <aside aria-label="Car telemetry">
+  <section class="preview">
+   <div class="row"><h2 id="feedTitle">LiDAR sweep</h2><span id="feedSource">No scan</span></div>
+   <button id="preview" title="Enlarge sensor view" aria-label="Enlarge sensor view">
+    <canvas id="sweep" aria-label="Car-relative LiDAR scan with forward up"></canvas>
+    <canvas id="feed" width="512" height="210" hidden></canvas>
+   </button>
+  </section>
+  <section class="motion">
+   <div id="gauges">
+    <div class="card">
+     <div class="row"><b>Speed</b><output><span id="speed">—</span> m/s</output></div>
+     <canvas id="history" aria-label="Recent encoder speed"></canvas>
+    </div>
+    <div class="card">
+     <div class="row"><b>Steer target</b><output id="steer">—</output></div>
+     <div class="gauge">L<div class="track"><i id="marker" hidden></i></div>R</div>
+    </div>
+   </div>
+  </section>
+  <section class="readings">
+   <div class="row"><h2>Telemetry</h2><output id="scaninfo"></output></div>
+   <div class="metrics">
+    <div><small>Front range</small><b id="front">—</b> m</div>
+    <div><small>Gyro Z</small><b id="gyro">—</b> °/s</div>
+    <div><small>Travel</small><b id="travel">—</b> m</div>
+    <div><small>Heading</small><b id="heading">—</b></div>
+    <div><small>To goal</small><b id="goal">—</b> m</div>
+    <div><small>Encoder ticks</small><b id="encoder">—</b></div>
+   </div>
+  </section>
+  <section class="memory">
+   <div class="row"><h2>Map memory</h2><output id="known"></output></div>
+   <div class="row sub"><span id="counts"></span><span id="plans"></span></div>
+   <div class="row sub"><span>Scan age <output id="age">—</output></span><span id="fixes"></span></div>
+  </section>
+ </aside>
+</main>
+<dialog id="zoomed">
+ <div class="row"><h2 id="detailTitle">Sensor view</h2><button id="back" class="strong">Done</button></div>
+ <canvas id="detail"></canvas>
+</dialog>
+<dialog id="packet">
+ <div class="row"><h2>Sensor inputs</h2><button id="close" class="strong">Done</button></div>
+ <p>Motion sample</p><pre id="motionData"></pre>
+ <p>Front camera</p><pre id="cameraData"></pre>
+ <p>X2 sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
+ <p>On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
+</dialog>
+</body>
+</html>

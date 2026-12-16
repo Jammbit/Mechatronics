@@ -2,6 +2,8 @@
 
 Keep `sim/` and [`car/`](../car/) together. The simulator runs the same navigation module you can use independently on a Pi. Only the simulator needs Windows, a browser and the bundled viewer library.
 
+The [moving-obstacle stress test](MOVING_OBSTACLES.md) runs headlessly with Node and can replay individual trials on the Pi monitor. The controller currently makes contact on many crossing routes.
+
 ## Run the simulator on Windows
 
 1. Open the `sim/` folder in a writable checkout. If you downloaded the repository as a ZIP, extract it first. Double-click **Start RC Lab.cmd**. The first drive starts automatically. Keep the command window open while driving.
