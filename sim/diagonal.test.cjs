@@ -1,9 +1,9 @@
 'use strict';
 // The course and true pose are used only to make samples and score the drive.
 const assert=require('node:assert/strict');
-const {createDemo,course,rayDistance}=require('./monitor/demo.js');
-const {wallGeometry}=require('./monitor/map.js');
-const {DEG,RES,offset,distance,ARRIVAL_RADIUS}=require('./geometry.js');
+const {createDemo,course,rayDistance}=require('./demo.js');
+const {wallGeometry}=require('../car/monitor/map.js');
+const {DEG,RES,offset,distance,ARRIVAL_RADIUS}=require('../car/geometry.js');
 
 // Independent point-to-segment check with the simulator's four body discs.
 function gap([x,y],[ax,ay,bx,by]){

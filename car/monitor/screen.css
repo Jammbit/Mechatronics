@@ -34,7 +34,7 @@ header {height:clamp(48px,8vh,78px);padding:0 var(--edge);border-bottom:1px soli
 .seg button {font-size:.94rem;padding:.4rem .85rem}
 #inspect {font-size:.9rem;border-color:#3e6869;color:#8ceadf}
 #fullscreen {padding:.48rem;border-color:#394956}
-#demo {color:#ffb373;background:#39291d;border:1px solid #875536;border-radius:5px;text-transform:uppercase;font:bold .77rem var(--mono);letter-spacing:.08em;padding:.34em .6em}
+#source {color:#ffb373;background:#39291d;border:1px solid #875536;border-radius:5px;text-transform:uppercase;font:bold .77rem var(--mono);letter-spacing:.08em;padding:.34em .6em}
 main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);flex:1;min-height:0}
 .workspace {display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
 #stage {position:relative;overflow:hidden;min-height:0;background:#0c151d}
@@ -52,7 +52,11 @@ main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);f
 .tools button[aria-pressed=true] {color:#8af4e6;background:#24504f}
 #driveMode {font-size:.9em;border-left:1px solid #475561;padding-left:.7em;color:var(--sub)}
 #coords {position:absolute;right:var(--edge);bottom:var(--edge);background:#0c151de6;padding:.2rem;white-space:pre}
-#notice {bottom:var(--edge);left:50%;transform:translateX(-50%);color:#ffc691;white-space:nowrap}
+#notice {bottom:var(--edge);left:50%;transform:translateX(-50%);color:#ffc691;width:max-content;max-width:90%;text-align:center}
+body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route,.local #trail,.local .legend span:not(:first-child),.local .metrics>div:not(:first-child):not(.usbOnly){display:none}
+.local .metrics {grid-template-columns:repeat(3,1fr)}
+.local .preview {display:flex}
+.local aside {grid-template-rows:minmax(0,1fr) auto}
 #strip {display:flex;justify-content:space-between;height:clamp(48px,8.4vh,86px);padding:0 var(--edge);border-top:1px solid var(--line)}
 #zoom button {font-size:1.32rem;line-height:1;padding:.4rem .8rem}
 .legend {display:flex;gap:clamp(.7rem,2.25vw,2.4rem);align-items:center;color:#c4d4df;font-size:.93rem}
@@ -120,6 +124,7 @@ dialog p {color:#c8d5df}
  section {padding:var(--gap) var(--edge)}
 }
 @media(max-width:740px) {
+ .local .metrics {grid-template-columns:auto}
  :root {--edge:7px;--gap:5px}
  header {height:43px;gap:.35rem}
  main {grid-template-columns:minmax(0,1fr) 30vw}
@@ -158,7 +163,7 @@ dialog p {color:#c8d5df}
  #history {height:3vh}
 }
 @media(max-width:465px) {
- #demo {font-size:.67rem}
+ #source {font-size:.67rem}
  #views button {font-size:.85rem;padding:.3rem .42rem}
  .actions {gap:.2rem}
  #inspect,#fullscreen {padding:.3rem}

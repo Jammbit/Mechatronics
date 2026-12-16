@@ -1,5 +1,5 @@
 'use strict';
-// Use the simulator's map symbols in the rear axle's launch frame.
+// The car map uses the rear axle's launch frame.
 // The display has no access to scene geometry or true vehicle position.
 const {abs,ceil,cos,hypot,max,min,round,sin,PI}=Math;
 const TAU=2*PI,DEG=PI/180;

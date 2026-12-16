@@ -1,17 +1,17 @@
 'use strict';
-// Runs with just car/ and Node, including the preview and the HTTP transport.
+// Keep generated samples outside the car deployment.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const {build,filename}=require('./build-demo.cjs');
-const {createCar,X2}=require('./index.js');
-const {startMonitor,desktopSession}=require('./monitor.js');
-const {createDemo}=require('./monitor/demo.js');
+const {createCar,X2}=require('../car/index.js');
+const {startMonitor}=require('../car/monitor.js');
+const {createDemo}=require('./demo.js');
 
 function offlineTest(){
  const page=fs.readFileSync(path.join(__dirname,filename),'utf8').replace(/\r\n/g,'\n');
- assert(page===build(),'Refresh the offline demo with node car/build-demo.cjs');
+ assert(page===build(),'Refresh the offline demo with node sim/build-demo.cjs');
  assert.doesNotMatch(page,/<script src=|<link rel="stylesheet"/);
  // Run the embedded controller without any Node globals or server.
  const script=page.match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -19,9 +19,9 @@ function offlineTest(){
  let step;
  vm.runInNewContext(script,{window,performance,setInterval:fn=>{step=fn}});
  for(let i=0;i<120;i++)step();
- const frame=window.offlineDemo.telemetry();
- assert(frame.demo&&frame.travel>0&&frame.scans>1);
- assert.equal(window.offlineDemo.sensors().scan.mm.length,X2.count);
+ const frame=window.monitorFeed.telemetry();
+ assert(frame.label==='Demo'&&frame.travel>0&&frame.scans>1);
+ assert.equal(window.monitorFeed.sensors().scan.mm.length,X2.count);
  console.log('Offline demo generated from current sources and navigating without a server.');
 }
 
@@ -34,12 +34,8 @@ async function test(){
   assert.equal(address,'127.0.0.1');
   const url='http://'+address+':'+port;
   const read=async()=> (await fetch(url+'/telemetry')).json();
-  // Double-clicking while a driver is running must reuse its monitor.
-  await desktopSession(port,async address=>{
-   assert.equal(address,url);
-   assert.equal((await read()).demo,false);
-  });
-  for(const file of ['/','/map.js','/display.js','/screen.css']){
+  assert.equal(await (await fetch(url+'/live')).text(),'rc-lab-controller');
+  for(const file of ['/','/monitor/map.js','/monitor/serial.js','/monitor/display.js','/monitor/screen.css']){
    const response=await fetch(url+file);
    assert.equal(response.status,200);
    assert((await response.text()).length>0);
@@ -47,7 +43,7 @@ async function test(){
   assert.equal((await fetch(url+'/observations.json')).status,404);
   assert.equal((await fetch(url+'/telemetry',{method:'POST'})).status,405);
   const empty=await read();
-  assert.equal(empty.demo,false);
+  assert.equal(empty.label,'');
   assert.equal(empty.sampleAgeMs,null);
   assert.equal(empty.age,null);
   assert.equal(empty.front,null);
@@ -99,17 +95,12 @@ async function test(){
   server.closeAllConnections();
  }
 
- // Closing the kiosk or a failed launch must release the demo's port.
- let demoUrl;
- await desktopSession(0,async address=>{
-  demoUrl=address;
-  assert.equal((await (await fetch(address+'/telemetry')).json()).demo,true);
- });
- const port=Number(new URL(demoUrl).port);
- await assert.rejects(desktopSession(port,async()=>{throw Error('browser failed')}),/browser failed/);
- const check=await startMonitor(createCar(),{port});
- check.close();
- console.log('Desktop demo, existing monitor reuse and kiosk cleanup passed.');
+ const replay=await startMonitor(createCar(),{port:0,label:'Replay'});
+ try{
+  const base='http://127.0.0.1:'+replay.address().port;
+  assert.equal((await fetch(base+'/live')).status,404);
+  assert.equal((await (await fetch(base+'/telemetry')).json()).label,'Replay');
+ }finally{replay.close();replay.closeAllConnections()}
 
  const demo=createDemo();
  let navigating=false,arrived=false,restarted=false;

@@ -1,6 +1,10 @@
 # RC Lab simulator for the 2 GB Raspberry Pi 4B
 
-Keep `sim/` and [`car/`](../car/) together. The simulator runs the same navigation module you can use independently on a Pi. Only the simulator needs Windows, a browser and the bundled viewer library.
+Keep `sim/` and [`car/`](../car/) together. The Windows simulator runs the same navigation module you can use independently on a Pi.
+
+For the standalone browser simulation, open **Car Monitor Demo.html** in this folder. It runs the controller against generated sensor readings and repeats the course. Rebuild it with `node sim/build-demo.cjs` from the repository root after editing shared code. All test inputs and courses live here. Run `node sim/car.test.cjs`, `node sim/diagonal.test.cjs`, `node sim/serial.test.cjs` and `node sim/monitor.test.cjs` for the controller and display checks.
+
+![Simulated drive on the 2D monitor](monitor-preview.png)
 
 The [moving-obstacle stress test](MOVING_OBSTACLES.md) runs headlessly with Node and can replay individual trials on the Pi monitor. The controller currently makes contact on many crossing routes.
 

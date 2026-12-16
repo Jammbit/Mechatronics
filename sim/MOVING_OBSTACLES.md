@@ -15,13 +15,13 @@ node sim/moving-tests.cjs --case=cross-right-1.6-4-11-6 --trace
 
 The short run uses 17 trials. The sweep uses 528. Each run finishes its selected cases and returns exit code 1 if any trial fails. JSON contains the case IDs. The trace prints ground truth, sensor visibility and commands to standard error at each scan and command direction change.
 
-To see the last example on the Pi desktop, stop any other monitor on port 8080 and run
+To see the last example on the Pi desktop, use the separate replay server on port 8081 and run
 
 ```sh
 node sim/moving-tests.cjs --case=cross-right-1.6-4-11-6 --kiosk
 ```
 
-For a browser window, replace `--kiosk` with `--monitor` and open [the local monitor](http://127.0.0.1:8080). The terminal prints the outcome. A fresh in-memory controller receives the recorded samples at approximately 60 Hz. At the end the display reports **Input stopped** during the pause before the loop restarts. The simulation ends at the first contact, so the monitor never receives a collision flag. Press Ctrl+C to stop the server.
+For a browser window, replace `--kiosk` with `--monitor` and open [the replay monitor](http://127.0.0.1:8081). The terminal prints the outcome. A fresh in-memory controller receives the recorded samples at approximately 60 Hz. At the end the display reports **Input stopped** during the pause before the loop restarts. The simulation ends at the first contact, so the monitor never receives a collision flag. Press Ctrl+C to stop the server.
 
 ## Baseline results
 

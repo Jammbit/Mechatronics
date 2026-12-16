@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict');
 const {createCar}=require('../car');
 const {distance,RES}=require('../car/geometry.js');
-const {course}=require('../car/monitor/demo.js');
+const {course}=require('./demo.js');
 const {wallGeometry}=require('../car/monitor/map.js');
 const {MovingRig,mover,range,clearance}=require('./moving-rig.cjs');
 
@@ -141,7 +141,7 @@ function summary(results){
 async function replay(samples,goal,kiosk){
  const {startMonitor}=require('../car/monitor.js');
  const car=createCar();
- const server=await startMonitor(car,{demo:true,kiosk});
+ const server=await startMonitor(car,{port:8081,label:'Replay',kiosk});
  console.log('Looping sensor replay at http://127.0.0.1:'+server.address().port);
  let i=0;
  const timer=setInterval(()=>{

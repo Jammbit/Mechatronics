@@ -1,9 +1,9 @@
 'use strict';
 // Bench preview only. Generate encoder, gyro and X2 samples for an in-memory
 // controller. The display still gets all of its geometry from that controller.
-const {createCar,X2}=require('../index.js');
-const {WB,TRACK,TYRE,LIDAR,TAU,offset,predict}=require('../geometry.js');
-const {ranges}=require('../fusion.js');
+const {createCar,X2}=require('../car/index.js');
+const {WB,TRACK,TYRE,LIDAR,TAU,offset,predict}=require('../car/geometry.js');
+const {ranges}=require('../car/fusion.js');
 
 // Finite wall segments [x0,y0,x1,y1] in metres, in either endpoint order.
 function box(x,y,w,h){

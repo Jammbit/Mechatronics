@@ -5,19 +5,19 @@ const path=require('node:path');
 const http=require('node:http');
 const {once}=require('node:events');
 const {homedir}=require('node:os');
-const {spawn,spawnSync}=require('node:child_process');
+const {spawn}=require('node:child_process');
 const {createInterface}=require('node:readline');
 const {createCar}=require('./index.js');
 const {createFeed}=require('./monitor/feed.js');
 
-async function openKiosk(url,unref=false){
+async function openKiosk(url){
  // A normal Chromium window already open on the Pi can absorb the kiosk launch.
  const profile=path.join(homedir(),'.config','rc-lab-monitor');
  const args=['--kiosk','--no-first-run','--no-default-browser-check','--disable-background-mode',
   '--user-data-dir='+profile,url];
  for(const command of ['chromium','chromium-browser']){
   const browser=spawn(command,args,{stdio:'ignore'});
-  if(unref)browser.unref();
+  browser.unref();
   try{
    const [code]=await once(browser,'exit');
    if(code)throw Error('Chromium exited with code '+code);
@@ -29,20 +29,19 @@ async function openKiosk(url,unref=false){
  throw Error('Install Chromium on the Pi to open the monitor.');
 }
 
-async function startMonitor(car,{port=8080,kiosk=false,demo=false}={}){
- const read=name=>fs.readFileSync(path.join(__dirname,'monitor',name));
- const files=new Map([
-  ['/', ['text/html',read('index.html')]],
-  ['/screen.css', ['text/css',read('screen.css')]],
-  ['/map.js',['text/javascript',read('map.js')]],
-  ['/display.js',['text/javascript',read('display.js')]]
- ]);
+async function startMonitor(car,{port=8080,kiosk=false,label=''}={}){
+ const files=new Map([['/',['text/html',fs.readFileSync(path.join(__dirname,'Car Monitor.html'))]]]);
+ for(const name of ['screen.css','map.js','serial.js','display.js']){
+  files.set('/monitor/'+name,[name.endsWith('.css')?'text/css':'text/javascript',
+   fs.readFileSync(path.join(__dirname,'monitor',name))]);
+ }
  const server=http.createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'");
   res.setHeader('Cross-Origin-Resource-Policy','same-origin');
   if(!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host))return res.writeHead(403).end();
   if(req.method!=='GET')return res.writeHead(405,{Allow:'GET'}).end();
+  if(req.url==='/live'&&!label)return res.end('rc-lab-controller');
   if(req.url==='/favicon.ico')return res.writeHead(204).end();
   if(req.url==='/camera'){
    const pixels=feed.pixels();
@@ -65,47 +64,11 @@ async function startMonitor(car,{port=8080,kiosk=false,demo=false}={}){
  });
  server.listen(port,'127.0.0.1');
  await once(server,'listening');
- const feed=createFeed(car,demo);
+ const feed=createFeed(car,label);
  server.once('close',feed.close);
  const url='http://127.0.0.1:'+server.address().port;
- if(kiosk)openKiosk(url,true).catch(err=>console.error(err.message,'Open',url,'on the Pi desktop.'));
+ if(kiosk)openKiosk(url).catch(err=>console.error(err.message,'Open',url,'on the Pi desktop.'));
  return server;
-}
-
-// The desktop launcher owns only the demo it starts. A live driver or an
-// existing replay on the same port must keep running when the window closes.
-async function desktopSession(port=8080,open=openKiosk){
- const demo=require('./monitor/demo.js').createDemo();
- let server,timer;
- try{
-  server=await startMonitor(demo.car,{port,demo:true});
-  port=server.address().port;
-  timer=setInterval(demo.step,1000/60);
- }catch(err){
-  if(err.code!=='EADDRINUSE')throw err;
-  const response=await fetch('http://127.0.0.1:'+port+'/telemetry',{
-   signal:AbortSignal.timeout(2000),redirect:'error'
-  });
-  const frame=response.ok&&await response.json().catch(()=>null);
-  if(!Array.isArray(frame?.est)||typeof frame.demo!=='boolean')
-   throw Error('Another application is using port '+port+'. Close it and try again.');
- }
- try{
-  await open('http://127.0.0.1:'+port);
- }finally{
-  clearInterval(timer);
-  server?.close();
-  server?.closeAllConnections();
- }
-}
-
-function launchDesktop(){
- desktopSession().catch(err=>{
-  console.error(err.message);
-  const dialog=spawnSync('zenity',['--error','--title=Car Monitor','--no-markup','--text',err.message]);
-  if(dialog.error)spawnSync('xmessage',['-center','Car Monitor\n'+err.message]);
-  process.exitCode=1;
- });
 }
 
 // Standalone sensor viewer: one JSON sample per line. Never apply commands.
@@ -125,18 +88,15 @@ function readSamples(car,input){
 }
 
 async function main(args){
- if(args.some(a=>!['--kiosk','--demo'].includes(a)))
-  throw Error('Usage: node monitor.js [--demo] [--kiosk]');
- const demo=args.includes('--demo')?require('./monitor/demo.js').createDemo():null;
- const car=demo?demo.car:createCar();
- const server=await startMonitor(car,{kiosk:args.includes('--kiosk'),demo:!!demo});
+ if(args.some(a=>a!=='--kiosk'))throw Error('Usage: node monitor.js [--kiosk]');
+ const car=createCar();
+ const server=await startMonitor(car,{kiosk:args.includes('--kiosk')});
  console.log('Car monitor at http://127.0.0.1:'+server.address().port,
-  demo?'(demo)':'(reading sensor samples from stdin)');
- if(demo)setInterval(demo.step,1000/60);
- else readSamples(car,process.stdin);
+  '(reading sensor samples from stdin)');
+ readSamples(car,process.stdin);
 }
 
 if(require.main===module)main(process.argv.slice(2)).catch(err=>{
  console.error(err.message);process.exitCode=1;
 });
-module.exports={startMonitor,desktopSession,launchDesktop};
+module.exports={startMonitor};

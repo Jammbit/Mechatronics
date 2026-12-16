@@ -41,7 +41,7 @@ header {height:clamp(48px,8vh,78px);padding:0 var(--edge);border-bottom:1px soli
 .seg button {font-size:.94rem;padding:.4rem .85rem}
 #inspect {font-size:.9rem;border-color:#3e6869;color:#8ceadf}
 #fullscreen {padding:.48rem;border-color:#394956}
-#demo {color:#ffb373;background:#39291d;border:1px solid #875536;border-radius:5px;text-transform:uppercase;font:bold .77rem var(--mono);letter-spacing:.08em;padding:.34em .6em}
+#source {color:#ffb373;background:#39291d;border:1px solid #875536;border-radius:5px;text-transform:uppercase;font:bold .77rem var(--mono);letter-spacing:.08em;padding:.34em .6em}
 main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);flex:1;min-height:0}
 .workspace {display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
 #stage {position:relative;overflow:hidden;min-height:0;background:#0c151d}
@@ -59,7 +59,11 @@ main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);f
 .tools button[aria-pressed=true] {color:#8af4e6;background:#24504f}
 #driveMode {font-size:.9em;border-left:1px solid #475561;padding-left:.7em;color:var(--sub)}
 #coords {position:absolute;right:var(--edge);bottom:var(--edge);background:#0c151de6;padding:.2rem;white-space:pre}
-#notice {bottom:var(--edge);left:50%;transform:translateX(-50%);color:#ffc691;white-space:nowrap}
+#notice {bottom:var(--edge);left:50%;transform:translateX(-50%);color:#ffc691;width:max-content;max-width:90%;text-align:center}
+body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route,.local #trail,.local .legend span:not(:first-child),.local .metrics>div:not(:first-child):not(.usbOnly){display:none}
+.local .metrics {grid-template-columns:repeat(3,1fr)}
+.local .preview {display:flex}
+.local aside {grid-template-rows:minmax(0,1fr) auto}
 #strip {display:flex;justify-content:space-between;height:clamp(48px,8.4vh,86px);padding:0 var(--edge);border-top:1px solid var(--line)}
 #zoom button {font-size:1.32rem;line-height:1;padding:.4rem .8rem}
 .legend {display:flex;gap:clamp(.7rem,2.25vw,2.4rem);align-items:center;color:#c4d4df;font-size:.93rem}
@@ -127,6 +131,7 @@ dialog p {color:#c8d5df}
  section {padding:var(--gap) var(--edge)}
 }
 @media(max-width:740px) {
+ .local .metrics {grid-template-columns:auto}
  :root {--edge:7px;--gap:5px}
  header {height:43px;gap:.35rem}
  main {grid-template-columns:minmax(0,1fr) 30vw}
@@ -165,7 +170,7 @@ dialog p {color:#c8d5df}
  #history {height:3vh}
 }
 @media(max-width:465px) {
- #demo {font-size:.67rem}
+ #source {font-size:.67rem}
  #views button {font-size:.85rem;padding:.3rem .42rem}
  .actions {gap:.2rem}
  #inspect,#fullscreen {padding:.3rem}
@@ -188,7 +193,8 @@ dialog p {color:#c8d5df}
   <button id="follow" aria-pressed="false">Follow</button>
  </div>
  <div class="actions">
-  <span id="demo" hidden>Demo</span>
+  <span id="source" hidden></span>
+  <button id="connect" class="strong" hidden>Connect X2</button>
   <button id="inspect" title="Sensor inputs" aria-label="Sensor inputs">
    <svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>Sensor inputs</span>
   </button>
@@ -208,7 +214,7 @@ dialog p {color:#c8d5df}
     <button id="trail" aria-pressed="true">Trail</button>
    </div>
    <div id="coords" class="mono"></div>
-   <div id="notice" hidden></div>
+   <div id="notice" role="status" hidden></div>
   </div>
   <div id="strip">
    <div class="legend">
@@ -249,6 +255,8 @@ dialog p {color:#c8d5df}
     <div><small>Heading</small><b id="heading">—</b></div>
     <div><small>To goal</small><b id="goal">—</b> m</div>
     <div><small>Encoder ticks</small><b id="encoder">—</b></div>
+    <div class="usbOnly"><small>Valid returns</small><b id="returns">—</b></div>
+    <div class="usbOnly"><small>Scan age</small><b id="usbAge">—</b> ms</div>
    </div>
   </section>
   <section class="memory">
@@ -264,10 +272,13 @@ dialog p {color:#c8d5df}
 </dialog>
 <dialog id="packet">
  <div class="row"><h2>Sensor inputs</h2><button id="close" class="strong">Done</button></div>
- <p>Motion sample</p><pre id="motionData"></pre>
- <p>Front camera</p><pre id="cameraData"></pre>
+ <div class="driverOnly">
+  <p>Motion sample</p><pre id="motionData"></pre>
+  <p>Front camera</p><pre id="cameraData"></pre>
+ </div>
  <p>X2 sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
- <p>On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
+ <p class="driverOnly">On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
+ <p class="usbOnly">The white arrow points along the scanner’s zero bearing. The map shows only the latest sweep. Front range uses the nearest return within 12° of zero.</p>
 </dialog>
 <script>
 (()=>{
@@ -977,13 +988,48 @@ function createCar({mapFile:storeFile=null}={}){
 module.exports={createCar,X2};
 
 });
+load("feed.js",function(module,require){
+'use strict';
+// Expose measurements without consuming the driver's map updates.
+const X2=require('../x2.js');
+const {ranges}=require('../fusion.js');
+const {RES}=require('../geometry.js');
+
+function createFeed(car,label=''){
+ let camera=null,sequence=0,scan=null,motion=null;
+ const close=car.onSample(sample=>{
+  if(!sample){motion=scan=camera=null;return}
+  const {time,ticks,gyroZ,rangeMM,rgba}=sample;
+  motion={time,ticks,gyroZ};
+  if(rangeMM)scan={time,mm:Array.from(rangeMM)};
+  if(rgba){
+   camera={time,at:performance.now(),bytes:new Uint8Array(rgba)};
+   sequence++;
+  }
+ });
+ const fresh=()=>camera&&performance.now()-camera.at<500;
+ function telemetry(){
+  const frame=car.snapshot({measured:true});
+  const saturation=ranges[X2.maxMM];
+  frame.cloud=frame.cloud.filter(p=>p[2]<saturation);
+  if(frame.front>=saturation)frame.front=null;
+  return {...frame,label,cellSize:RES,cameraId:fresh()?sequence:null};
+ }
+ return {close,telemetry,
+  sensors:()=>({motion,scan,cameraTime:fresh()?camera.time:null}),
+  pixels:()=>fresh()?camera.bytes:null};
+}
+
+module.exports={createFeed};
+
+});
 load("demo.js",function(module,require){
 'use strict';
 // Bench preview only. Generate encoder, gyro and X2 samples for an in-memory
 // controller. The display still gets all of its geometry from that controller.
-const {createCar,X2}=require('../index.js');
-const {WB,TRACK,TYRE,LIDAR,TAU,offset,predict}=require('../geometry.js');
-const {ranges}=require('../fusion.js');
+const {createCar,X2}=require('../car/index.js');
+const {WB,TRACK,TYRE,LIDAR,TAU,offset,predict}=require('../car/geometry.js');
+const {ranges}=require('../car/fusion.js');
 
 // Finite wall segments [x0,y0,x1,y1] in metres, in either endpoint order.
 function box(x,y,w,h){
@@ -1069,50 +1115,15 @@ function createDemo({walls=course,goal=[6.15,.55]}={}){
 module.exports={createDemo,rayDistance,course};
 
 });
-load("feed.js",function(module,require){
-'use strict';
-// Both the HTTP monitor and the offline demo show the same sensor data.
-const X2=require('../x2.js');
-const {ranges}=require('../fusion.js');
-const {RES}=require('../geometry.js');
-
-function createFeed(car,demo){
- let camera=null,sequence=0,scan=null,motion=null;
- const close=car.onSample(sample=>{
-  if(!sample){motion=scan=camera=null;return}
-  const {time,ticks,gyroZ,rangeMM,rgba}=sample;
-  motion={time,ticks,gyroZ};
-  if(rangeMM)scan={time,mm:Array.from(rangeMM)};
-  if(rgba){
-   camera={time,at:performance.now(),bytes:new Uint8Array(rgba)};
-   sequence++;
-  }
- });
- const fresh=()=>camera&&performance.now()-camera.at<500;
- function telemetry(){
-  const frame=car.snapshot({measured:true});
-  const saturation=ranges[X2.maxMM];
-  frame.cloud=frame.cloud.filter(p=>p[2]<saturation);
-  if(frame.front>=saturation)frame.front=null;
-  return {...frame,demo,cellSize:RES,cameraId:fresh()?sequence:null};
- }
- return {close,telemetry,
-  sensors:()=>({motion,scan,cameraTime:fresh()?camera.time:null}),
-  pixels:()=>fresh()?camera.bytes:null};
-}
-
-module.exports={createFeed};
-
-});
  const demo=modules.get('demo.js').createDemo();
- window.offlineDemo=modules.get('feed.js').createFeed(demo.car,true);
+ window.monitorFeed=modules.get('feed.js').createFeed(demo.car,'Demo');
  demo.step();
  setInterval(demo.step,1000/60);
 })();
 </script>
 <script>
 'use strict';
-// Use the simulator's map symbols in the rear axle's launch frame.
+// The car map uses the rear axle's launch frame.
 // The display has no access to scene geometry or true vehicle position.
 const {abs,ceil,cos,hypot,max,min,round,sin,PI}=Math;
 const TAU=2*PI,DEG=PI/180;
@@ -1322,6 +1333,15 @@ const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
 const feed=$('feed'),fp=feed.getContext('2d',{alpha:false}),speeds=[];
 const options={follow:false,zoom:1,laser:true,route:true,trail:true};
 let pilot,warning='',cameraId=null,liveCamera=false,motionOK=false,scanOK=false;
+let inputMessage='Select the X2 USB port to begin';
+if(location.protocol==='file:'&&!window.monitorFeed){
+ document.body.classList.add('local');
+ window.monitorFeed=scannerFeed();
+ connectScanner($('connect'),message=>{inputMessage=message});
+ document.querySelector('.legend span').lastChild.textContent='Current sweep';
+ document.querySelector('.logo span').textContent='Scanner view';
+ if(!navigator.serial)inputMessage='Open in Chromium to connect a USB scanner';
+}
 
 function redraw(){
  if(pilot)paintMap($('map'),pilot,options);
@@ -1374,7 +1394,7 @@ document.onfullscreenchange=()=>{
 };
 
 async function readData(name){
- if(window.offlineDemo)return window.offlineDemo[name]();
+ if(window.monitorFeed)return window.monitorFeed[name]();
  const response=await fetch('/'+name,{signal:AbortSignal.timeout(800)});
  if(!response.ok)throw Error('Monitor unavailable');
  return response.json();
@@ -1388,7 +1408,10 @@ $('inspect').onclick=async()=>{
   text('motionData',motion?JSON.stringify(motion,null,2)+'\nSeconds · Encoder ticks · Gyro Z in rad/s':'No motion sample');
   text('cameraData',cameraTime===null?'No fresh frame':cameraTime.toFixed(3)+' s · 512 × 210 RGBA');
   const rows=[];
-  if(scan){
+  if(scan?.points){
+   rows.push(scan.points.length+' readings · Degrees clockwise, range in mm'+(scanOK?'':' · Last sweep'));
+   for(const [bearing,mm] of scan.points)rows.push(bearing.toFixed(2).padStart(6)+'°   '+mm);
+  }else if(scan){
    rows.push(scan.time.toFixed(3)+' s · '+scan.mm.length+' readings'+(scanOK?'':' · Last sweep'));
    for(let i=0;i<scan.mm.length;i+=10)rows.push((360*i/scan.mm.length).toFixed(1).padStart(5)+'°   '+
     scan.mm.slice(i,i+10).map(n=>String(n).padStart(4)).join(' '));
@@ -1400,18 +1423,24 @@ $('close').onclick=()=>$('packet').close();
 
 function update(r,connected){
  const waiting=r.sampleAgeMs===null,stopped=r.sampleAgeMs>320,fault=r.status==='Sensor fault';
- motionOK=connected&&!waiting&&!stopped&&!fault;
+ motionOK=connected&&!r.local&&!waiting&&!stopped&&!fault;
  const age=r.age===null?null:round(1000*r.age+r.sampleAgeMs);
- scanOK=motionOK&&age!==null&&age<=320;
+ scanOK=(motionOK||r.local&&connected&&!waiting)&&age!==null&&age<=320;
  const status=!connected?'Disconnected':waiting?'Waiting for data':fault?r.status:
-  stopped?'Input stopped':!scanOK?'LiDAR timeout':r.status;
+  stopped?'Input stopped':!scanOK?'LiDAR timeout':r.local?'X2 connected':r.status;
  text('status',status);
  $('status').parentElement.dataset.tone=!connected||fault||stopped?'error':
-  !scanOK||!['Navigating','Arrived','Manual','Ready'].includes(status)?'warn':'ok';
- $('demo').hidden=!r.demo;
+  !scanOK||!['Navigating','Arrived','Manual','Ready','X2 connected'].includes(status)?'warn':'ok';
+ $('source').hidden=!r.label;text('source',r.label);
  warning=!connected?'Reconnecting…':waiting?'Waiting for samples':
   !motionOK?'Last known position':!scanOK?'No fresh LiDAR scan':'';
  text('driveMode',!motionOK?'Standby':r.manual?'Manual':r.goal?'Autopilot':'Idle');
+ if(r.local){
+  text('driveMode','USB');
+  text('returns',scanOK?r.cloud.length:null);
+  text('usbAge',scanOK?age:null);
+  warning=waiting?inputMessage:stopped?'No fresh scan · Check the X2 connection':!r.cloud.length?'No valid returns':'';
+ }
  text('speed',motionOK?r.v.toFixed(2):null);
  text('front',scanOK?r.front?.toFixed(2):null);
  text('age',scanOK?age+' ms':'No scan');
@@ -1425,7 +1454,7 @@ function update(r,connected){
  text('coords',motionOK?'x '+r.est[0].toFixed(2)+'  y '+r.est[1].toFixed(2)+' m':'');
  text('known',r.learned.length+(r.savedOK?' saved':' in memory'));
  text('counts',r.recent.length+' provisional · '+r.cleared+' cleared');
- const angle=round(r.cmd.steer/DEG);
+ const angle=motionOK?round(r.cmd.steer/DEG):null;
  text('steer',motionOK?abs(angle)+'°'+(angle>0?' L':angle<0?' R':''):null);
  $('marker').hidden=!motionOK;
  if(!motionOK||r.travel<pilot?.travel)speeds.length=0;

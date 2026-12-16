@@ -1,36 +1,22 @@
 # Car controller
 
-Copy this folder alone to run the navigation code with Node.js 18 or later. Run `node test.cjs` from this folder for a standalone check. No packages, browser, Windows utilities or simulator files are required.
-
-The controller accepts measured samples and returns steering and speed targets. **Physical hardware integration is still required.** The project has no live LiDAR, encoder, IMU, camera, ESC or servo drivers. The example below runs without sending signals to hardware.
+The `car/` folder runs from live inputs only. Keep the folder together when copying it to the Pi. The monitor does not send speed or steering commands to the car.
 
 ## Raspberry Pi monitor
 
-Extract the ZIP on the Pi and open the new `car` folder. Double-click **Start Car Monitor** (`Start Car Monitor.desktop`) for fullscreen Chromium. Keep the launcher with the rest of the folder. If the file manager asks, choose **Execute** or **Allow Launching**.
+1. Extract the project to a new folder. Open `car/` and double-click **Start Car Monitor**. If prompted, choose **Execute** or **Allow Launching**.
+2. With a running controller on port 8080, the launcher opens its map and telemetry. Otherwise it opens **Car Monitor.html** for direct USB input. You can also open that file directly in Chromium.
+3. For direct input, choose **Connect X2** and select the YDLIDAR X2 USB adapter in the browser prompt. The display waits for complete scans. Use **Disconnect X2** to release the port and **Alt+F4** to close the window.
 
-If you see **Invalid desktop entry** or just want the demo, double-click **Car Monitor Demo.html**. This self-contained file runs the controller and simulated instruments in your browser. It needs no server, internet access, executable permission or Node.js installation. Use the fullscreen button at the top right.
+### Direct USB input
 
-The desktop launcher opens an existing local monitor on port 8080, including a live driver or replay. Otherwise it starts the **Demo**, using the offline file when Node.js 18 or later is unavailable. Press **Alt+F4** to close the window. A demo started by the launcher stops with its window. An existing driver or replay stays running.
+This view needs Chromium with [Web Serial](https://developer.chrome.com/docs/capabilities/serial), access to the serial port and an X2 with its zero bearing pointing forward. It runs without a Node server. Select only the scanner's port. The reader uses the [X2 configuration](https://github.com/YDLIDAR/ydlidar_ros2_driver/blob/master/params/X2.yaml) at 115200 baud and DTR for scanner motor control. It checks [YDLIDAR packets](https://github.com/YDLIDAR/YDLidar-SDK/blob/master/doc/YDLidar-SDK-Communication-Protocol.md) and shows the most recent turn. The arrow marks the scanner's forward axis. It points right on the map and up on the sweep. Readings disappear after 320 ms without a fresh sweep.
 
-To start the demo manually with Node.js 18 or later from a terminal in `car/`, run
+If the browser cannot open the port, check that the Pi user has serial access and that no other program owns the device. If the scanner is already in use by the controller, open [its monitor](http://127.0.0.1:8080) instead. The shortcut uses `curl` to find it.
 
-```sh
-node monitor.js --demo --kiosk
-```
+### Controller input
 
-The **Demo** badge identifies a looping drive around two 45° walls with opposite slopes. The demo generates synthetic range, wheel and gyro readings. Only those readings and the goal reach the controller. It runs in memory, leaves saved maps alone and sends no hardware commands. For a terminal launch, use Ctrl+C in that terminal to stop the server.
-
-![Car monitor showing the estimated route between obstacles during the demo](monitor/preview.png)
-
-Use **Overview** to fit the route and observations or **Follow** to centre on the car and zoom. The white arrow points right at launch. As in the simulator’s **Car’s map**, amber marks provisional observations, teal marks learned surfaces, and rings mark narrow clusters. The dashed teal route leads to the orange goal. The blue trail shows the estimated drive so far. Toggle **LiDAR**, **Route** and **Trail** independently.
-
-The sidebar shows a forward-up LiDAR sweep with one-metre rings. When the driver supplies fresh `rgba` frames it switches to the front camera. Tap either preview to enlarge it. Small displays prioritise the map and telemetry. **Sensor inputs** shows a snapshot of the wheel and gyro measurements, camera timestamp and raw X2 readings. **To goal** is the straight-line distance. **Steer target** is the requested road-wheel angle.
-
-For a windowed preview, omit `--kiosk` and open [the monitor](http://127.0.0.1:8080) in a local browser. The server listens only on loopback. The browser refreshes about eight times a second and has no driving controls. Stale scans hide the LiDAR hits and front range. If samples stop, the display marks the last known position and blanks the readings.
-
-### Connect the live controller
-
-Stop the demo first. In your Pi driver, start the monitor once with the **same** `car` that receives your sensor and goal updates.
+To show motion, a persistent map, route or camera, attach the monitor to your Node.js 18+ driver. Start it once with the **same** `car` that receives your measured samples and goals. The driver must supply the encoder, gyro and any scan or camera data. The direct USB viewer does not feed the planner.
 
 ```js
 const {createCar} = require('./index.js');
@@ -44,27 +30,9 @@ The monitor reads `car.snapshot({measured: true})` without consuming pending map
 
 For a standalone sensor feed, `node monitor.js --kiosk` reads one JSON sample per line from standard input using the fields below. Encode typed arrays as JSON arrays. This mode has its own in-memory controller, discards its command output and waits for readings until a producer supplies them. To see the active goal and route, use the driver integration above.
 
-After changing the controller, demo or display, run `node build-demo.cjs` from `car/` to refresh the offline HTML. Run `node monitor.test.cjs` to check that the file is current and test the local server, map reporting and demo loop.
+Use **Overview** to fit the route and observations or **Follow** to centre on the car and zoom. Amber marks provisional observations and teal marks learned surfaces. The monitor fits straight lines to neighbouring measurements and splits them at corners and gaps. The dashed route leads to the orange goal and the blue trail shows the estimated drive. The front camera appears when the driver supplies fresh `rgba` frames.
 
-### Diagonal walls
-
-The demo casts each LiDAR ray against finite wall segments. The screen fits straight lines through neighbouring measured positions, splits them at corners and gaps, and draws isolated observations as dots. Turn **LiDAR** off to see the walls without the latest scan overlaid. After a map reload, the display approximates walls from saved cell centres until fresh readings arrive.
-
-The planner keeps its 10 cm occupancy grid. The controller can revise its plan when a previously hidden part of a wall comes into view. For ordinary cells with a measured surface direction, the controller ignores apparent misses within 10° of grazing the surface. It estimates these directions during scanning and learns them again after a map reload.
-
-Run `node diagonal.test.cjs` to check the displayed lines at positive and negative angles from 5° through 85°, two slalom drives, blocked goals, doorways and wall removal. The tests check the simulated car body against the actual wall segments at every motion step. Real sensor calibration and vehicle dimensions still need validation on the car.
-
-## Use the controller
-
-From a script in this folder, load one controller for each car.
-
-```js
-const {createCar} = require('./index.js');
-const car = createCar(); // In memory. Supply {mapFile: 'observations.json'} to persist.
-car.operator({action: 'goal', goal: [2, 0.5]});
-const target = car.sense({time: 0, ticks: 0, gyroZ: 0});
-console.log(target, car.report().status); // Stopped until a valid scan arrives.
-```
+## Measurement contract
 
 Call `sense(sample)` for each motion sample, normally at 60 Hz. Include an optional field only when a fresh measurement arrives. Do not include scene data. A sensor fault latches until restart.
 

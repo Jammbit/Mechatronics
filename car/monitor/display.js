@@ -5,6 +5,15 @@ const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
 const feed=$('feed'),fp=feed.getContext('2d',{alpha:false}),speeds=[];
 const options={follow:false,zoom:1,laser:true,route:true,trail:true};
 let pilot,warning='',cameraId=null,liveCamera=false,motionOK=false,scanOK=false;
+let inputMessage='Select the X2 USB port to begin';
+if(location.protocol==='file:'&&!window.monitorFeed){
+ document.body.classList.add('local');
+ window.monitorFeed=scannerFeed();
+ connectScanner($('connect'),message=>{inputMessage=message});
+ document.querySelector('.legend span').lastChild.textContent='Current sweep';
+ document.querySelector('.logo span').textContent='Scanner view';
+ if(!navigator.serial)inputMessage='Open in Chromium to connect a USB scanner';
+}
 
 function redraw(){
  if(pilot)paintMap($('map'),pilot,options);
@@ -57,7 +66,7 @@ document.onfullscreenchange=()=>{
 };
 
 async function readData(name){
- if(window.offlineDemo)return window.offlineDemo[name]();
+ if(window.monitorFeed)return window.monitorFeed[name]();
  const response=await fetch('/'+name,{signal:AbortSignal.timeout(800)});
  if(!response.ok)throw Error('Monitor unavailable');
  return response.json();
@@ -71,7 +80,10 @@ $('inspect').onclick=async()=>{
   text('motionData',motion?JSON.stringify(motion,null,2)+'\nSeconds · Encoder ticks · Gyro Z in rad/s':'No motion sample');
   text('cameraData',cameraTime===null?'No fresh frame':cameraTime.toFixed(3)+' s · 512 × 210 RGBA');
   const rows=[];
-  if(scan){
+  if(scan?.points){
+   rows.push(scan.points.length+' readings · Degrees clockwise, range in mm'+(scanOK?'':' · Last sweep'));
+   for(const [bearing,mm] of scan.points)rows.push(bearing.toFixed(2).padStart(6)+'°   '+mm);
+  }else if(scan){
    rows.push(scan.time.toFixed(3)+' s · '+scan.mm.length+' readings'+(scanOK?'':' · Last sweep'));
    for(let i=0;i<scan.mm.length;i+=10)rows.push((360*i/scan.mm.length).toFixed(1).padStart(5)+'°   '+
     scan.mm.slice(i,i+10).map(n=>String(n).padStart(4)).join(' '));
@@ -83,18 +95,24 @@ $('close').onclick=()=>$('packet').close();
 
 function update(r,connected){
  const waiting=r.sampleAgeMs===null,stopped=r.sampleAgeMs>320,fault=r.status==='Sensor fault';
- motionOK=connected&&!waiting&&!stopped&&!fault;
+ motionOK=connected&&!r.local&&!waiting&&!stopped&&!fault;
  const age=r.age===null?null:round(1000*r.age+r.sampleAgeMs);
- scanOK=motionOK&&age!==null&&age<=320;
+ scanOK=(motionOK||r.local&&connected&&!waiting)&&age!==null&&age<=320;
  const status=!connected?'Disconnected':waiting?'Waiting for data':fault?r.status:
-  stopped?'Input stopped':!scanOK?'LiDAR timeout':r.status;
+  stopped?'Input stopped':!scanOK?'LiDAR timeout':r.local?'X2 connected':r.status;
  text('status',status);
  $('status').parentElement.dataset.tone=!connected||fault||stopped?'error':
-  !scanOK||!['Navigating','Arrived','Manual','Ready'].includes(status)?'warn':'ok';
- $('demo').hidden=!r.demo;
+  !scanOK||!['Navigating','Arrived','Manual','Ready','X2 connected'].includes(status)?'warn':'ok';
+ $('source').hidden=!r.label;text('source',r.label);
  warning=!connected?'Reconnecting…':waiting?'Waiting for samples':
   !motionOK?'Last known position':!scanOK?'No fresh LiDAR scan':'';
  text('driveMode',!motionOK?'Standby':r.manual?'Manual':r.goal?'Autopilot':'Idle');
+ if(r.local){
+  text('driveMode','USB');
+  text('returns',scanOK?r.cloud.length:null);
+  text('usbAge',scanOK?age:null);
+  warning=waiting?inputMessage:stopped?'No fresh scan · Check the X2 connection':!r.cloud.length?'No valid returns':'';
+ }
  text('speed',motionOK?r.v.toFixed(2):null);
  text('front',scanOK?r.front?.toFixed(2):null);
  text('age',scanOK?age+' ms':'No scan');
@@ -108,7 +126,7 @@ function update(r,connected){
  text('coords',motionOK?'x '+r.est[0].toFixed(2)+'  y '+r.est[1].toFixed(2)+' m':'');
  text('known',r.learned.length+(r.savedOK?' saved':' in memory'));
  text('counts',r.recent.length+' provisional · '+r.cleared+' cleared');
- const angle=round(r.cmd.steer/DEG);
+ const angle=motionOK?round(r.cmd.steer/DEG):null;
  text('steer',motionOK?abs(angle)+'°'+(angle>0?' L':angle<0?' R':''):null);
  $('marker').hidden=!motionOK;
  if(!motionOK||r.travel<pilot?.travel)speeds.length=0;

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Start Car Monitor
-Comment=Open the local car monitor or start the fullscreen driving demo
+Comment=Open the live car monitor and connect the LiDAR
 Icon=utilities-system-monitor
-Exec=/bin/sh -c "cd \\"\\$(dirname \\"\\$1\\")\\" && exec /bin/sh monitor/launch.sh" monitor %k
+Exec=/bin/sh -c "p=\\$*; test -d \\"\\$p\\" || p=\\$(dirname -- \\"\\$p\\"); cd \\"\\$p\\" && /bin/sh monitor/launch.sh || xmessage -center 'Open Car Monitor.html from the extracted car folder in Chromium.'" monitor %k
 Terminal=false
 Categories=Utility;

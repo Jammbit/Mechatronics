@@ -4,9 +4,10 @@
  <meta charset="utf-8">
  <meta name="viewport" content="width=device-width,initial-scale=1">
  <title>RC Lab · Car monitor</title>
- <link rel="stylesheet" href="/screen.css">
- <script src="/map.js" defer></script>
- <script src="/display.js" defer></script>
+ <link rel="stylesheet" href="monitor/screen.css">
+ <script src="monitor/map.js" defer></script>
+ <script src="monitor/serial.js" defer></script>
+ <script src="monitor/display.js" defer></script>
 </head>
 <body>
 <header>
@@ -19,7 +20,8 @@
   <button id="follow" aria-pressed="false">Follow</button>
  </div>
  <div class="actions">
-  <span id="demo" hidden>Demo</span>
+  <span id="source" hidden></span>
+  <button id="connect" class="strong" hidden>Connect X2</button>
   <button id="inspect" title="Sensor inputs" aria-label="Sensor inputs">
    <svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>Sensor inputs</span>
   </button>
@@ -39,7 +41,7 @@
     <button id="trail" aria-pressed="true">Trail</button>
    </div>
    <div id="coords" class="mono"></div>
-   <div id="notice" hidden></div>
+   <div id="notice" role="status" hidden></div>
   </div>
   <div id="strip">
    <div class="legend">
@@ -80,6 +82,8 @@
     <div><small>Heading</small><b id="heading">—</b></div>
     <div><small>To goal</small><b id="goal">—</b> m</div>
     <div><small>Encoder ticks</small><b id="encoder">—</b></div>
+    <div class="usbOnly"><small>Valid returns</small><b id="returns">—</b></div>
+    <div class="usbOnly"><small>Scan age</small><b id="usbAge">—</b> ms</div>
    </div>
   </section>
   <section class="memory">
@@ -95,10 +99,13 @@
 </dialog>
 <dialog id="packet">
  <div class="row"><h2>Sensor inputs</h2><button id="close" class="strong">Done</button></div>
- <p>Motion sample</p><pre id="motionData"></pre>
- <p>Front camera</p><pre id="cameraData"></pre>
+ <div class="driverOnly">
+  <p>Motion sample</p><pre id="motionData"></pre>
+  <p>Front camera</p><pre id="cameraData"></pre>
+ </div>
  <p>X2 sweep in millimetres, clockwise from forward</p><pre id="rangeData"></pre>
- <p>On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
+ <p class="driverOnly">On the map, the white arrow shows the estimated heading. Rings mark narrow LiDAR clusters. The dashed route leads to the orange goal. The blue line shows the car’s trail.</p>
+ <p class="usbOnly">The white arrow points along the scanner’s zero bearing. The map shows only the latest sweep. Front range uses the nearest return within 12° of zero.</p>
 </dialog>
 </body>
 </html>

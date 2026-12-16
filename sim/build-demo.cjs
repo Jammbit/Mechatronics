@@ -6,7 +6,8 @@ const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8').replace(/\r\n
 const filename='Car Monitor Demo.html';
 
 function build(){
- const sources=['x2','geometry','planner','fusion','controller','index','monitor/demo','monitor/feed'];
+ const sources=['x2','geometry','planner','fusion','controller','index','monitor/feed'].map(f=>'../car/'+f);
+ sources.push('demo');
  const modules=sources.map(name=>{
   const source=read(name+'.js');
   return 'load("'+path.basename(name)+'.js",function(module,require){\n'+source+'\n});';
@@ -24,15 +25,15 @@ function build(){
  }
  ${modules}
  const demo=modules.get('demo.js').createDemo();
- window.offlineDemo=modules.get('feed.js').createFeed(demo.car,true);
+ window.monitorFeed=modules.get('feed.js').createFeed(demo.car,'Demo');
  demo.step();
  setInterval(demo.step,1000/60);
 })();`;
- const scripts=[demo,read('monitor/map.js'),read('monitor/display.js')];
+ const scripts=[demo,read('../car/monitor/map.js'),read('../car/monitor/display.js')];
  if(scripts.some(s=>/<\/script/i.test(s)))throw Error('Unexpected closing script tag');
- return read('monitor/index.html')
-  .replace('<link rel="stylesheet" href="/screen.css">',()=>'<style>\n'+read('monitor/screen.css')+'</style>')
-  .replace(/ *<script src="\/(map|display)\.js" defer><\/script>\n/g,'')
+ return read('../car/Car Monitor.html')
+  .replace('<link rel="stylesheet" href="monitor/screen.css">',()=>'<style>\n'+read('../car/monitor/screen.css')+'</style>')
+  .replace(/ *<script src="[^"]+" defer><\/script>\n/g,'')
   .replace('</body>',()=>scripts.map(s=>'<script>\n'+s+'\n</script>\n').join('')+'</body>');
 }
 

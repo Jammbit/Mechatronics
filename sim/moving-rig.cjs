@@ -4,7 +4,7 @@
 const {Rig,rawRange}=require('./rig.cjs');
 const {LIDAR,offset,clamp}=require('../car/geometry.js');
 const X2=require('../car/x2.js');
-const {rayDistance}=require('../car/monitor/demo.js');
+const {rayDistance}=require('./demo.js');
 const {cos,sin,hypot,min,sqrt}=Math;
 
 // Linear travel between two resting positions. Turn times lie on tick

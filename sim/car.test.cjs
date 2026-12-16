@@ -1,8 +1,8 @@
 'use strict';
-// Public interface checks. Run with only this folder and Node installed.
+// Public interface checks for the standalone controller.
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {createCar,X2}=require('./index.js');
+const {createCar,X2}=require('../car/index.js');
 const stopped={speed:0,steer:0};
 const motion=i=>({time:i/60,ticks:0,gyroZ:0});
 const scan=()=>new Uint16Array(X2.count).fill(3000);
