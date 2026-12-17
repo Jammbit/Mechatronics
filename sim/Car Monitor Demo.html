@@ -66,6 +66,9 @@ body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.loca
 .local #savedLabel {color:var(--sea);white-space:nowrap;font-variant-numeric:tabular-nums}
 #mapMenu,#memoryDialog .actions button {border-color:#3e6869;color:#8ceadf}
 #mapMenu {margin-left:auto}
+#memoryDialog .lock {display:flex;align-items:center;gap:.6rem;font-weight:600;cursor:pointer}
+#fixedScanner {margin:0;width:1.3rem;height:1.3rem;accent-color:var(--sea);cursor:pointer}
+#lockHint {margin-top:.35rem;color:var(--sub)}
 #memoryDialog .actions {flex-wrap:wrap}
 #memoryDialog #newMap {border-color:#884f3b;color:#ffb799}
 #memoryDialog #mapMessage {color:#ffc691;margin-bottom:0}
@@ -307,8 +310,10 @@ dialog p {color:#c8d5df}
 <dialog id="memoryDialog">
  <div class="row"><h2>Scanner map</h2><button id="mapDone" class="strong">Done</button></div>
  <p><output id="mapStats"></output></p>
- <p>Amber surfaces turn teal after repeated observations, even while parked. Four clear sweeps through a stored surface remove it. If tracking is uncertain, learning pauses.</p>
- <p>Save a map before closing the viewer. When loading it or reconnecting, put the scanner back at the same position and angle. Start a new map if you moved it.</p>
+ <label class="lock"><input id="fixedScanner" type="checkbox" aria-describedby="lockHint"> Fixed scanner</label>
+ <p id="lockHint">Lock position and heading while mapping from one spot. Turn this off before moving the scanner.</p>
+ <p>Repeated hits turn teal. Four clear sweeps through a surface remove it. Learning pauses if tracking is uncertain.</p>
+ <p>Save before closing. To load or reconnect, return to the same position and angle. Start a new map if the old one has drifted.</p>
  <div class="actions">
   <button id="saveMap">Save map</button>
   <button id="loadMap">Load map</button>
@@ -374,7 +379,7 @@ const Motion=(()=>{
  // Only put missing degrees of freedom in the normal equations. With an
  // encoder, the rear wheel arc constrains translation. With a gyro, the
  // rotation stays fixed throughout, including during correspondence search.
- function align(previous,current,angle,wheel){
+ function align(previous,current,angle,wheel,checkStill){
   const turn=angle===null,slide=wheel===null;
   const grid=new Map(),cell=.24;
   const key=(i,j)=>i+j*512;
@@ -388,12 +393,17 @@ const Motion=(()=>{
    if(!grid.has(k))grid.set(k,[]);
    grid.get(k).push({x,y,nx,ny});
   }
+  const stationary=checkStill?new Float64Array(current.length):null;
+  const candidate=checkStill?new Float64Array(current.length):null;
   let a=angle??0,u=0,v=0;
   for(let iter=0;iter<10;iter++){
    const c=cos(a),s=sin(a),distance=slide?0:wheel+a*TRACK/2;
    if(!slide)[u,v]=arc(distance,a);
    let xx=0,xy=0,yy=0,xa=0,ya=0,aa=0,bx=0,by=0,ba=0,n=0,error=0;
-   for(const [x,y] of current){
+   const scores=iter===0?stationary:candidate;
+   if(checkStill&&iter>1)scores.fill(0);
+   for(let index=0;index<current.length;index++){
+    const [x,y]=current[index];
     const rx=c*x-s*y,ry=s*x+c*y,px=rx+u,py=ry+v;
     const ix=floor(px/cell),iy=floor(py/cell);
     let near=null,best=(iter<3?cell:.13)**2;
@@ -407,6 +417,9 @@ const Motion=(()=>{
     }
     if(!near)continue;
     const {nx,ny}=near,e=nx*(near.x-px)+ny*(near.y-py);
+    // Same neighbourhood for both hypotheses, even in the wider initial
+    // search. Only credit matches within 5 cm of the reference surface.
+    if(checkStill&&best<.13**2)scores[index]=max(0,.05-abs(e));
     // Reduce the influence of moving objects and occlusion edges.
     const w=min(1,(iter<3?.06:.02)/max(.001,abs(e)));
     if(slide){
@@ -440,9 +453,34 @@ const Motion=(()=>{
    if(iter===9||abs(da)+hypot(du,dv)<.0002){
     if(error/n>.035)return null;
     if(!slide)[u,v]=arc(wheel+a*TRACK/2,a);
-    return {u,v,a,n};
+    const still=checkStill&&!supportsMotion(stationary,scores,current);
+    return {u,v,a,n,still};
    }
   }
+ }
+
+ // In the LiDAR-only viewer, the first pass tests the unchanged pose.
+ // Demand a meaningful reduction in scan error, including some improvement
+ // away from the centre of the returns that favour movement. A nearby
+ // passing object can fill much of the scan without the room moving.
+ function supportsMotion(stationary,moved,points){
+  const count=points.length;
+  let loss=.05*count,gain=0,x=0,y=0,weight=0;
+  for(let i=0;i<count;i++){
+   loss-=stationary[i];
+   const d=moved[i]-stationary[i];
+   gain+=d;
+   if(d>0){x+=d*points[i][0];y+=d*points[i][1];weight+=d}
+  }
+  // Require at least 1.5 mm mean improvement and an 18% error reduction.
+  if(gain<max(.0015*count,.18*loss))return false;
+  x/=weight;y/=weight;
+  let outside=0;
+  for(let i=0;i<count;i++){
+   if((points[i][0]-x)**2+(points[i][1]-y)**2>.5**2)outside+=moved[i]-stationary[i];
+  }
+  // At least 15% of that gain must be supported beyond a half-metre radius.
+  return outside>=max(.001*count,.15*gain);
  }
 
  class Tracker{
@@ -501,7 +539,8 @@ const Motion=(()=>{
    if((!this.gyro||!this.encoder)&&dt>0&&dt<=scanGap){
     const angle=this.gyro?this.pose[2]-ref.pose[2]:null;
     const wheel=this.encoder?this.wheel-ref.wheel:null;
-    const fit=align(ref.points,points,angle,wheel);
+    const checkStill=this.holdStill&&!this.gyro&&!this.encoder;
+    const fit=align(ref.points,points,angle,wheel,checkStill);
     // A partial view may line up with an unrelated part of the old room.
     // Also require overlap relative to the reference before moving the map.
     if(fit&&(!this.holdStill||fit.n>=.38*ref.points.length)){
@@ -509,7 +548,7 @@ const Motion=(()=>{
      // In the USB room viewer, compare small changes to one fixed sweep
      // while parked. Accumulating noise between adjacent sweeps otherwise
      // rotates the map. Real slow motion builds up against the same anchor.
-     if(this.holdStill&&!this.gyro&&!this.encoder&&hypot(u,v)<.008&&abs(a)<.005){
+     if(checkStill&&(fit.still||hypot(u,v)<.008&&abs(a)<.005)){
       this.pose=ref.pose;this.travel=ref.travel;
       this.speed=this.yaw=0;
       this.angleAt=this.distanceAt=time;
@@ -1395,9 +1434,30 @@ function surface(canvas){
  return {q,w,h};
 }
 
+// Fit a line through measured cell positions in any orientation. Use the
+// whole run to find its direction so noisy endpoints cannot tilt a long wall.
+function measuredLine(chain,lo,hi,tolerance){
+ let x=0,y=0,xx=0,yy=0,xy=0;
+ for(let i=lo;i<=hi;i++){x+=chain[i].x;y+=chain[i].y}
+ x/=hi-lo+1;y/=hi-lo+1;
+ for(let i=lo;i<=hi;i++){
+  const u=chain[i].x-x,v=chain[i].y-y;
+  xx+=u*u;yy+=v*v;xy+=u*v;
+ }
+ const angle=Math.atan2(2*xy,xx-yy)/2,c=cos(angle),s=sin(angle);
+ let first=Infinity,last=-Infinity;
+ for(let i=lo;i<=hi;i++){
+  const u=chain[i].x-x,v=chain[i].y-y;
+  if(abs(c*v-s*u)>tolerance)return null;
+  const t=c*u+s*v;
+  first=min(first,t);last=max(last,t);
+ }
+ return [x+first*c,y+first*s,x+last*c,y+last*s,chain[lo].saved];
+}
+
 // Follow adjacent observations in both directions, then split each chain at
 // corners. A run can change colour without changing its fitted direction.
-function wallGeometry({learned,recent,points=[],cellSize}){
+function wallGeometry({learned,recent,points=[],cellSize,local}){
  const remaining=new Map(),segments=[],dots=[];
  const key=(x,y)=>x+','+y;
  const narrow=new Set(points.map(([x,y])=>key(x,y)));
@@ -1405,12 +1465,15 @@ function wallGeometry({learned,recent,points=[],cellSize}){
   const i=round(x/cellSize),j=round(y/cellSize);
   // Older observations loaded from disk only have the centre of the
   // occupied cell. Their true position may be up to half a diagonal away.
-  const coarse=abs(x-i*cellSize)+abs(y-j*cellSize)<1e-8;
+  const coarse=!local&&abs(x-i*cellSize)+abs(y-j*cellSize)<1e-8;
   const tolerance=cellSize*(coarse?Math.SQRT1_2:.11);
   remaining.set(key(i,j),{x,y,i,j,saved,tolerance,narrow:narrow.has(key(x,y))});
  }
- for(const p of learned)insert(p,true);
- for(const p of recent)insert(p,false);
+ // USB memory refreshes insertion order on each sweep. Start from the same
+ // end of each surface and keep provisional hits out of confirmed walls.
+ const ordered=list=>local?list.slice().sort(([x,y],[u,v])=>x-u||y-v):list;
+ for(const p of ordered(learned))insert(p,true);
+ for(const p of ordered(recent))insert(p,false);
 
  function extend(p){
   const chain=[];
@@ -1418,7 +1481,7 @@ function wallGeometry({learned,recent,points=[],cellSize}){
    let next,nearest=1.8*cellSize;
    for(let i=p.i-1;i<=p.i+1;i++)for(let j=p.j-1;j<=p.j+1;j++){
     const n=remaining.get(key(i,j));
-    if(!n||(n.narrow&&p.narrow))continue;
+    if(!n||(n.narrow&&p.narrow)||(local&&p.saved!==n.saved))continue;
     const d=hypot(n.x-p.x,n.y-p.y);
     if(d<nearest){nearest=d;next=n}
    }
@@ -1428,6 +1491,13 @@ function wallGeometry({learned,recent,points=[],cellSize}){
   }
  }
  function fit(chain,lo,hi){
+  if(local){
+   // Two nearby returns could be the ends of different surfaces. Require
+   // a third observation before drawing a wall between them.
+   if(hi===lo+1){dots.push(chain[lo],chain[hi]);return}
+   const line=measuredLine(chain,lo,hi,.35*cellSize);
+   if(line){segments.push(line);return}
+  }
   const a=chain[lo],b=chain[hi],dx=b.x-a.x,dy=b.y-a.y;
   const length2=dx*dx+dy*dy;
   const project=p=>clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/length2,0,1);
@@ -1490,7 +1560,7 @@ function paintMap(canvas,r,options){
  }
  q.stroke();
  const {segments,dots}=wallGeometry(r);
- const width=clamp(cellSize*k*.85,2.5,10)/k;
+ const width=(r.local?clamp(.04*k,2.5,6):clamp(cellSize*k*.85,2.5,10))/k;
  q.lineCap='round';q.lineJoin='round';q.lineWidth=width;
  for(const saved of [false,true]){
   q.fillStyle=q.strokeStyle=saved?'#48b5ac':'#f4b965';
@@ -1593,9 +1663,11 @@ if(!window.monitorFeed&&(location.protocol==='file:'||location.pathname==='/usb'
  connectScanner($('connect'),$('scanner'),message=>{inputMessage=message});
  document.querySelector('.logo span').textContent='Scanner view';
  $('mapMenu').onclick=()=>{
+  $('fixedScanner').checked=window.monitorFeed.telemetry().fixed;
   text('mapMessage','');
   $('memoryDialog').showModal();
  };
+ $('fixedScanner').onchange=()=>window.monitorFeed.setFixed($('fixedScanner').checked);
  $('mapDone').onclick=()=>$('memoryDialog').close();
  $('saveMap').onclick=()=>{
   const saved=window.monitorFeed.saveMap();
@@ -1721,7 +1793,7 @@ $('close').onclick=()=>$('packet').close();
 function update(r,connected){
  const waiting=r.sampleAgeMs===null,stopped=r.sampleAgeMs>320,fault=r.status==='Sensor fault';
  const fresh=connected&&!waiting&&!stopped&&!fault;
- const labels={encoder:'Encoder',gyro:'Gyro',lidar:'LiDAR'};
+ const labels={encoder:'Encoder',gyro:'Gyro',lidar:'LiDAR',fixed:'Fixed'};
  const rotation=(fresh||r.local)&&r.sources?.rotation,travel=(fresh||r.local)&&r.sources?.travel;
  text('rotationSource',labels[rotation]);text('travelSource',labels[travel]);
  motionOK=fresh&&!r.local&&!!rotation&&!!travel;
@@ -1737,7 +1809,7 @@ function update(r,connected){
   !motionOK?'Last known position':!scanOK?'No fresh LiDAR scan':'';
  text('driveMode',!motionOK?'Standby':r.manual?'Manual':r.goal?'Autopilot':'Idle');
  if(r.local){
-  text('driveMode','USB');
+  text('driveMode',r.fixed?'Fixed':'USB');
   text('savedLabel','Permanent · '+r.learned.length);
   text('mapStats',r.learned.length+' permanent cells · '+r.recent.length+' provisional · '+r.cleared+' cleared');
   $('saveMap').disabled=!r.learned.length;

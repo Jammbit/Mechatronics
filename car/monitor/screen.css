@@ -59,6 +59,9 @@ body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.loca
 .local #savedLabel {color:var(--sea);white-space:nowrap;font-variant-numeric:tabular-nums}
 #mapMenu,#memoryDialog .actions button {border-color:#3e6869;color:#8ceadf}
 #mapMenu {margin-left:auto}
+#memoryDialog .lock {display:flex;align-items:center;gap:.6rem;font-weight:600;cursor:pointer}
+#fixedScanner {margin:0;width:1.3rem;height:1.3rem;accent-color:var(--sea);cursor:pointer}
+#lockHint {margin-top:.35rem;color:var(--sub)}
 #memoryDialog .actions {flex-wrap:wrap}
 #memoryDialog #newMap {border-color:#884f3b;color:#ffb799}
 #memoryDialog #mapMessage {color:#ffc691;margin-bottom:0}

@@ -11,9 +11,11 @@ if(!window.monitorFeed&&(location.protocol==='file:'||location.pathname==='/usb'
  connectScanner($('connect'),$('scanner'),message=>{inputMessage=message});
  document.querySelector('.logo span').textContent='Scanner view';
  $('mapMenu').onclick=()=>{
+  $('fixedScanner').checked=window.monitorFeed.telemetry().fixed;
   text('mapMessage','');
   $('memoryDialog').showModal();
  };
+ $('fixedScanner').onchange=()=>window.monitorFeed.setFixed($('fixedScanner').checked);
  $('mapDone').onclick=()=>$('memoryDialog').close();
  $('saveMap').onclick=()=>{
   const saved=window.monitorFeed.saveMap();
@@ -139,7 +141,7 @@ $('close').onclick=()=>$('packet').close();
 function update(r,connected){
  const waiting=r.sampleAgeMs===null,stopped=r.sampleAgeMs>320,fault=r.status==='Sensor fault';
  const fresh=connected&&!waiting&&!stopped&&!fault;
- const labels={encoder:'Encoder',gyro:'Gyro',lidar:'LiDAR'};
+ const labels={encoder:'Encoder',gyro:'Gyro',lidar:'LiDAR',fixed:'Fixed'};
  const rotation=(fresh||r.local)&&r.sources?.rotation,travel=(fresh||r.local)&&r.sources?.travel;
  text('rotationSource',labels[rotation]);text('travelSource',labels[travel]);
  motionOK=fresh&&!r.local&&!!rotation&&!!travel;
@@ -155,7 +157,7 @@ function update(r,connected){
   !motionOK?'Last known position':!scanOK?'No fresh LiDAR scan':'';
  text('driveMode',!motionOK?'Standby':r.manual?'Manual':r.goal?'Autopilot':'Idle');
  if(r.local){
-  text('driveMode','USB');
+  text('driveMode',r.fixed?'Fixed':'USB');
   text('savedLabel','Permanent · '+r.learned.length);
   text('mapStats',r.learned.length+' permanent cells · '+r.recent.length+' provisional · '+r.cleared+' cleared');
   $('saveMap').disabled=!r.learned.length;

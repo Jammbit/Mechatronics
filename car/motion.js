@@ -18,7 +18,7 @@ const Motion=(()=>{
  // Only put missing degrees of freedom in the normal equations. With an
  // encoder, the rear wheel arc constrains translation. With a gyro, the
  // rotation stays fixed throughout, including during correspondence search.
- function align(previous,current,angle,wheel){
+ function align(previous,current,angle,wheel,checkStill){
   const turn=angle===null,slide=wheel===null;
   const grid=new Map(),cell=.24;
   const key=(i,j)=>i+j*512;
@@ -32,12 +32,17 @@ const Motion=(()=>{
    if(!grid.has(k))grid.set(k,[]);
    grid.get(k).push({x,y,nx,ny});
   }
+  const stationary=checkStill?new Float64Array(current.length):null;
+  const candidate=checkStill?new Float64Array(current.length):null;
   let a=angle??0,u=0,v=0;
   for(let iter=0;iter<10;iter++){
    const c=cos(a),s=sin(a),distance=slide?0:wheel+a*TRACK/2;
    if(!slide)[u,v]=arc(distance,a);
    let xx=0,xy=0,yy=0,xa=0,ya=0,aa=0,bx=0,by=0,ba=0,n=0,error=0;
-   for(const [x,y] of current){
+   const scores=iter===0?stationary:candidate;
+   if(checkStill&&iter>1)scores.fill(0);
+   for(let index=0;index<current.length;index++){
+    const [x,y]=current[index];
     const rx=c*x-s*y,ry=s*x+c*y,px=rx+u,py=ry+v;
     const ix=floor(px/cell),iy=floor(py/cell);
     let near=null,best=(iter<3?cell:.13)**2;
@@ -51,6 +56,9 @@ const Motion=(()=>{
     }
     if(!near)continue;
     const {nx,ny}=near,e=nx*(near.x-px)+ny*(near.y-py);
+    // Same neighbourhood for both hypotheses, even in the wider initial
+    // search. Only credit matches within 5 cm of the reference surface.
+    if(checkStill&&best<.13**2)scores[index]=max(0,.05-abs(e));
     // Reduce the influence of moving objects and occlusion edges.
     const w=min(1,(iter<3?.06:.02)/max(.001,abs(e)));
     if(slide){
@@ -84,9 +92,34 @@ const Motion=(()=>{
    if(iter===9||abs(da)+hypot(du,dv)<.0002){
     if(error/n>.035)return null;
     if(!slide)[u,v]=arc(wheel+a*TRACK/2,a);
-    return {u,v,a,n};
+    const still=checkStill&&!supportsMotion(stationary,scores,current);
+    return {u,v,a,n,still};
    }
   }
+ }
+
+ // In the LiDAR-only viewer, the first pass tests the unchanged pose.
+ // Demand a meaningful reduction in scan error, including some improvement
+ // away from the centre of the returns that favour movement. A nearby
+ // passing object can fill much of the scan without the room moving.
+ function supportsMotion(stationary,moved,points){
+  const count=points.length;
+  let loss=.05*count,gain=0,x=0,y=0,weight=0;
+  for(let i=0;i<count;i++){
+   loss-=stationary[i];
+   const d=moved[i]-stationary[i];
+   gain+=d;
+   if(d>0){x+=d*points[i][0];y+=d*points[i][1];weight+=d}
+  }
+  // Require at least 1.5 mm mean improvement and an 18% error reduction.
+  if(gain<max(.0015*count,.18*loss))return false;
+  x/=weight;y/=weight;
+  let outside=0;
+  for(let i=0;i<count;i++){
+   if((points[i][0]-x)**2+(points[i][1]-y)**2>.5**2)outside+=moved[i]-stationary[i];
+  }
+  // At least 15% of that gain must be supported beyond a half-metre radius.
+  return outside>=max(.001*count,.15*gain);
  }
 
  class Tracker{
@@ -145,7 +178,8 @@ const Motion=(()=>{
    if((!this.gyro||!this.encoder)&&dt>0&&dt<=scanGap){
     const angle=this.gyro?this.pose[2]-ref.pose[2]:null;
     const wheel=this.encoder?this.wheel-ref.wheel:null;
-    const fit=align(ref.points,points,angle,wheel);
+    const checkStill=this.holdStill&&!this.gyro&&!this.encoder;
+    const fit=align(ref.points,points,angle,wheel,checkStill);
     // A partial view may line up with an unrelated part of the old room.
     // Also require overlap relative to the reference before moving the map.
     if(fit&&(!this.holdStill||fit.n>=.38*ref.points.length)){
@@ -153,7 +187,7 @@ const Motion=(()=>{
      // In the USB room viewer, compare small changes to one fixed sweep
      // while parked. Accumulating noise between adjacent sweeps otherwise
      // rotates the map. Real slow motion builds up against the same anchor.
-     if(this.holdStill&&!this.gyro&&!this.encoder&&hypot(u,v)<.008&&abs(a)<.005){
+     if(checkStill&&(fit.still||hypot(u,v)<.008&&abs(a)<.005)){
       this.pose=ref.pose;this.travel=ref.travel;
       this.speed=this.yaw=0;
       this.angleAt=this.distanceAt=time;

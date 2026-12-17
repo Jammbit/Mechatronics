@@ -109,8 +109,10 @@
 <dialog id="memoryDialog">
  <div class="row"><h2>Scanner map</h2><button id="mapDone" class="strong">Done</button></div>
  <p><output id="mapStats"></output></p>
- <p>Amber surfaces turn teal after repeated observations, even while parked. Four clear sweeps through a stored surface remove it. If tracking is uncertain, learning pauses.</p>
- <p>Save a map before closing the viewer. When loading it or reconnecting, put the scanner back at the same position and angle. Start a new map if you moved it.</p>
+ <label class="lock"><input id="fixedScanner" type="checkbox" aria-describedby="lockHint"> Fixed scanner</label>
+ <p id="lockHint">Lock position and heading while mapping from one spot. Turn this off before moving the scanner.</p>
+ <p>Repeated hits turn teal. Four clear sweeps through a surface remove it. Learning pauses if tracking is uncertain.</p>
+ <p>Save before closing. To load or reconnect, return to the same position and angle. Start a new map if the old one has drifted.</p>
  <div class="actions">
   <button id="saveMap">Save map</button>
   <button id="loadMap">Load map</button>

@@ -83,26 +83,36 @@ function scannerFeed(model='X2'){
  const inRange=model==='A1M8'?mm=>mm>=150&&mm<=12000:mm=>mm>=120&&mm<8000;
  const now=()=>performance.now()/1000;
  const newTracker=()=>new odometry.Tracker({holdStill:true});
- let tracker=newTracker(),memory=new mapping.Memory(),trail=[];
+ let tracker=newTracker(),memory=new mapping.Memory(),trail=[],fixed=false;
  let scan=null,scans=0,cloud=[],front=null,est=[0,0,0],hardware=null,hardwareAt=-Infinity;
  function saveMap(){
   return {format:'rc-lab-scan-v1',model,pose:est.slice(),learned:memory.learned};
+ }
+ function rebase(travel){
+  // Map files store the scanner pose. The motion tracker uses the rear axle.
+  const [x,y,a]=est;
+  tracker=newTracker();
+  tracker.pose=[x+(1-Math.cos(a))*odometry.LIDAR,y-Math.sin(a)*odometry.LIDAR,a];
+  tracker.travel=travel;
+ }
+ function setFixed(enabled){
+  if(enabled===fixed)return;
+  fixed=enabled;
+  // Start from fresh scan and sensor baselines when releasing the lock.
+  rebase(tracker.travel);
  }
  function resetMap(saved){
   if(saved!==undefined&&(saved?.format!=='rc-lab-scan-v1'||!mapping.valid(saved.pose,3)||
      !Array.isArray(saved.learned)))throw Error('Choose an RC Lab scanner map.');
   if(saved&&saved.model!==model)throw Error('Select the scanner model used to save this map.');
   memory=new mapping.Memory(saved?.learned);
-  tracker=newTracker();
   est=saved?saved.pose.slice():[0,0,0];
-  // Map files store the scanner pose. The motion tracker uses the rear axle.
-  const [x,y,a]=est;
-  tracker.pose=[x+(1-Math.cos(a))*odometry.LIDAR,y-Math.sin(a)*odometry.LIDAR,a];
+  rebase(0);
   trail=[];scan=null;scans=0;cloud=[];front=null;
  }
  function motion(sample,time=now()){
   hardware=sample;hardwareAt=time;
-  if(!scan)return;
+  if(fixed||!scan)return;
   tracker.update({time,ticks:sample.ticks,gyroZ:sample.gyroZ});
  }
  function receive(points,time=now()){
@@ -115,12 +125,14 @@ function scannerFeed(model='X2'){
    local.push([d*Math.cos(a),d*Math.sin(a),d]);
    if(angle<=12||angle>=348)front=Math.min(front??Infinity,d);
   }
-  const first=scans===1&&time-hardwareAt<=.25?hardware:null;
-  tracker.update({time,ticks:first?.ticks,gyroZ:first?.gyroZ},local);
+  if(!fixed){
+   const first=scans===1&&time-hardwareAt<=.25?hardware:null;
+   tracker.update({time,ticks:first?.ticks,gyroZ:first?.gyroZ},local);
+  }
   const [x,y,a]=tracker.pose,c=Math.cos(a),s=Math.sin(a);
-  est=[x+(c-1)*odometry.LIDAR,y+s*odometry.LIDAR,a];
+  if(!fixed)est=[x+(c-1)*odometry.LIDAR,y+s*odometry.LIDAR,a];
   cloud=local.map(([u,v,d])=>[est[0]+c*u-s*v,est[1]+s*u+c*v,d]);
-  memory.observe(time,est,cloud,tracker.ready);
+  memory.observe(time,est,cloud,fixed?cloud.length>0:tracker.ready);
   const last=trail.at(-1);
   if(!last||tracker.ready&&Math.hypot(est[0]-last[0],est[1]-last[1])>.035){
    trail.push(est);if(trail.length>1200)trail.shift();
@@ -129,14 +141,14 @@ function scannerFeed(model='X2'){
  function telemetry(time=now()){
   const age=scan?(time-scan.time)*1000:null;
   const current=age!==null&&age<=320?cloud:[];
-  const sources=tracker.sourcesAt(time);
-  return {local:true,model,est,origin:est.slice(0,2),cellSize:mapping.resolution,scans,front:current.length?front:null,
-   sources,travel:tracker.travel,v:sources.travel?tracker.speed:undefined,yaw:sources.rotation?tracker.yaw:undefined,
+  const sources=fixed&&current.length?{rotation:'fixed',travel:'fixed'}:tracker.sourcesAt(time);
+  return {local:true,model,fixed,est,origin:est.slice(0,2),cellSize:mapping.resolution,scans,front:current.length?front:null,
+   sources,travel:tracker.travel,v:sources.travel?(fixed?0:tracker.speed):undefined,yaw:sources.rotation?(fixed?0:tracker.yaw):undefined,
    ticks:sources.travel==='encoder'?tracker.encoder.ticks:undefined,hardware:time-hardwareAt<=.25?hardware:null,
    cloud:current,recent:current.length?memory.recent:[],learned:memory.learned,cleared:memory.cleared,points:[],path:[],trail,
    sampleAgeMs:age,age:0,cameraId:null};
  }
- return {receive,motion,telemetry,saveMap,resetMap,sensors:()=>({motion:hardware,scan,cameraTime:null})};
+ return {receive,motion,telemetry,saveMap,resetMap,setFixed,sensors:()=>({motion:hardware,scan,cameraTime:null})};
 }
 
 async function readScanner(port,model,receive,report,signal){

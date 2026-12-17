@@ -28,6 +28,8 @@ If the browser cannot open the port, check that the Pi user has serial access an
 
 Park where the scanner can see several fixed surfaces, such as the corner of a room. With either USB scanner, the amber lines should start turning teal after about two to three seconds. **Permanent** counts confirmed 10 cm map cells. Each cell retains its measured surface position so diagonal walls can be drawn at their actual angle. The small LiDAR sweep stays live.
 
+For a stationary bench test, select **Map → Fixed scanner**. The viewer locks the current position, heading and travel while live scans continue to update the map. Both motion sources read **Fixed**. If the map already shows duplicate walls or a trail from standing still, choose **New map** to clear it and start from zero. **Turn off Fixed scanner before moving the car.** The setting applies to the selected scanner for this page session only.
+
 The viewer counts a cell once per tracked sweep. It needs at least 10 observations over two seconds, or seven over 1.2 seconds from positions at least 38 cm apart, with hits on at least 55% of the sweeps. A stationary object can qualify. Four separate sweeps measuring clear space through its old location can remove it. Missing returns, obstructions in front of it and uncertain tracking do not erase it. The viewer keeps up to 12,000 cells per scanner model and drops the least recently observed cells if full.
 
 Use **Map → Save map** before closing the page. The JSON file contains the confirmed surfaces and scanner position and heading at save time. Select the same model and use **Map → Load map** to restore it. For a brief disconnect on the same page, the viewer retains the confirmed map automatically. Keep the scanner in the same position and orientation when resuming. Use **New map** to reset the map, trail and starting position if the scanner moved while disconnected or the estimates drifted.
@@ -36,7 +38,7 @@ These files are for the USB viewer only. They do not change the driving controll
 
 ### Automatic motion sources
 
-The **Rotation** and **Travel** labels show the active inputs. There is no mode switch.
+Automatic tracking is on by default. The **Rotation** and **Travel** labels show the active inputs.
 
 | Available inputs | Rotation | Travel and speed |
 |---|---|---|
@@ -47,7 +49,9 @@ The **Rotation** and **Travel** labels show the active inputs. There is no mode 
 
 `motion.js` compares consecutive sweeps to estimate only the missing parts of motion. With a gyro it holds the measured turn fixed. With a wheel encoder it uses the measured wheel arc, accounting for the left wheel's offset during a turn. With both, it skips LiDAR motion estimation entirely. The controller can still align map positions for wheel slip without changing the heading, speed or travel.
 
-Start in a room with visible corners. Slowly push the car forward, then turn it. Watch the heading, speed and trail. LiDAR estimates need at least two overlapping turns and can drift, particularly around moving objects or in long, uniform corridors. A dash means no reliable source. The controller requests zero motion while an estimate is unavailable. The USB viewer shows the scan even when it cannot estimate motion.
+Start in a room with visible corners. Slowly push the car forward, then turn it. Watch the heading, speed and trail. In the USB viewer with LiDAR alone, a change in pose must explain the scan better than staying still, with support from separated parts of the scene. Slow movements can take several sweeps to register. A very restricted view can hide real motion.
+
+LiDAR estimates need at least two overlapping turns and can drift, particularly around moving objects or in long, uniform corridors. A dash means no reliable source. The controller requests zero motion while an estimate is unavailable. The USB viewer shows the scan even when it cannot estimate motion.
 
 ### One AS5600 encoder on the Pi
 

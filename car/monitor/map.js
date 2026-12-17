@@ -17,9 +17,30 @@ function surface(canvas){
  return {q,w,h};
 }
 
+// Fit a line through measured cell positions in any orientation. Use the
+// whole run to find its direction so noisy endpoints cannot tilt a long wall.
+function measuredLine(chain,lo,hi,tolerance){
+ let x=0,y=0,xx=0,yy=0,xy=0;
+ for(let i=lo;i<=hi;i++){x+=chain[i].x;y+=chain[i].y}
+ x/=hi-lo+1;y/=hi-lo+1;
+ for(let i=lo;i<=hi;i++){
+  const u=chain[i].x-x,v=chain[i].y-y;
+  xx+=u*u;yy+=v*v;xy+=u*v;
+ }
+ const angle=Math.atan2(2*xy,xx-yy)/2,c=cos(angle),s=sin(angle);
+ let first=Infinity,last=-Infinity;
+ for(let i=lo;i<=hi;i++){
+  const u=chain[i].x-x,v=chain[i].y-y;
+  if(abs(c*v-s*u)>tolerance)return null;
+  const t=c*u+s*v;
+  first=min(first,t);last=max(last,t);
+ }
+ return [x+first*c,y+first*s,x+last*c,y+last*s,chain[lo].saved];
+}
+
 // Follow adjacent observations in both directions, then split each chain at
 // corners. A run can change colour without changing its fitted direction.
-function wallGeometry({learned,recent,points=[],cellSize}){
+function wallGeometry({learned,recent,points=[],cellSize,local}){
  const remaining=new Map(),segments=[],dots=[];
  const key=(x,y)=>x+','+y;
  const narrow=new Set(points.map(([x,y])=>key(x,y)));
@@ -27,12 +48,15 @@ function wallGeometry({learned,recent,points=[],cellSize}){
   const i=round(x/cellSize),j=round(y/cellSize);
   // Older observations loaded from disk only have the centre of the
   // occupied cell. Their true position may be up to half a diagonal away.
-  const coarse=abs(x-i*cellSize)+abs(y-j*cellSize)<1e-8;
+  const coarse=!local&&abs(x-i*cellSize)+abs(y-j*cellSize)<1e-8;
   const tolerance=cellSize*(coarse?Math.SQRT1_2:.11);
   remaining.set(key(i,j),{x,y,i,j,saved,tolerance,narrow:narrow.has(key(x,y))});
  }
- for(const p of learned)insert(p,true);
- for(const p of recent)insert(p,false);
+ // USB memory refreshes insertion order on each sweep. Start from the same
+ // end of each surface and keep provisional hits out of confirmed walls.
+ const ordered=list=>local?list.slice().sort(([x,y],[u,v])=>x-u||y-v):list;
+ for(const p of ordered(learned))insert(p,true);
+ for(const p of ordered(recent))insert(p,false);
 
  function extend(p){
   const chain=[];
@@ -40,7 +64,7 @@ function wallGeometry({learned,recent,points=[],cellSize}){
    let next,nearest=1.8*cellSize;
    for(let i=p.i-1;i<=p.i+1;i++)for(let j=p.j-1;j<=p.j+1;j++){
     const n=remaining.get(key(i,j));
-    if(!n||(n.narrow&&p.narrow))continue;
+    if(!n||(n.narrow&&p.narrow)||(local&&p.saved!==n.saved))continue;
     const d=hypot(n.x-p.x,n.y-p.y);
     if(d<nearest){nearest=d;next=n}
    }
@@ -50,6 +74,13 @@ function wallGeometry({learned,recent,points=[],cellSize}){
   }
  }
  function fit(chain,lo,hi){
+  if(local){
+   // Two nearby returns could be the ends of different surfaces. Require
+   // a third observation before drawing a wall between them.
+   if(hi===lo+1){dots.push(chain[lo],chain[hi]);return}
+   const line=measuredLine(chain,lo,hi,.35*cellSize);
+   if(line){segments.push(line);return}
+  }
   const a=chain[lo],b=chain[hi],dx=b.x-a.x,dy=b.y-a.y;
   const length2=dx*dx+dy*dy;
   const project=p=>clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/length2,0,1);
@@ -112,7 +143,7 @@ function paintMap(canvas,r,options){
  }
  q.stroke();
  const {segments,dots}=wallGeometry(r);
- const width=clamp(cellSize*k*.85,2.5,10)/k;
+ const width=(r.local?clamp(.04*k,2.5,6):clamp(cellSize*k*.85,2.5,10))/k;
  q.lineCap='round';q.lineJoin='round';q.lineWidth=width;
  for(const saved of [false,true]){
   q.fillStyle=q.strokeStyle=saved?'#48b5ac':'#f4b965';
