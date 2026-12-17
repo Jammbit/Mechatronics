@@ -104,7 +104,7 @@ The planner normally uses a minimum turning radius of 62 cm. If sustained steeri
 
 The standard rig supplies both wheel and gyro readings. The controller uses wheel travel and gyro rotation directly and can correct small map position errors from wheel slip while keeping the heading fixed. If either instrument stops reporting, the shared motion tracker estimates only the missing quantity from overlapping LiDAR sweeps. It rejects distant matches, large jumps, insufficient surface coverage and old data.
 
-Run `node sim/sensors.test.cjs` for LiDAR alone, each optional sensor, both sensors, source changes and a scan-only drive. Run `python3 -B sim/pi_sensors_test.py` to check AS5600 register handling and Linux gyro inputs without hardware.
+Run `node sim/sensors.test.cjs` for LiDAR alone, each optional sensor, both sensors, source changes and a scan-only drive. Run `node sim/scan-memory.test.cjs` for USB map learning, noisy stationary scans, moving objects, occlusion, removal and map reloads. Run `python3 -B sim/pi_sensors_test.py` to check AS5600 register handling and Linux gyro inputs without hardware.
 
 A first valid hit from a usable sweep blocks the path immediately. The car retains a 10 cm cell after seven separate sweeps spanning at least 1.2 s with viewpoints at least 38 cm apart. An unconfirmed hit expires after 4.5 s without further sightings. Ordinary cells clear after two measured traversals for a provisional hit or four for a saved hit. Occlusion and missing beams supply no clearing evidence.
 

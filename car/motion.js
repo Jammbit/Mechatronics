@@ -84,13 +84,14 @@ const Motion=(()=>{
    if(iter===9||abs(da)+hypot(du,dv)<.0002){
     if(error/n>.035)return null;
     if(!slide)[u,v]=arc(wheel+a*TRACK/2,a);
-    return {u,v,a};
+    return {u,v,a,n};
    }
   }
  }
 
  class Tracker{
-  constructor(){
+  constructor({holdStill=false}={}){
+   this.holdStill=holdStill;
    this.pose=[0,0,0];this.travel=0;this.wheel=0;
    this.encoder=this.gyro=this.ref=null;
    this.speed=this.yaw=null;
@@ -145,8 +146,20 @@ const Motion=(()=>{
     const angle=this.gyro?this.pose[2]-ref.pose[2]:null;
     const wheel=this.encoder?this.wheel-ref.wheel:null;
     const fit=align(ref.points,points,angle,wheel);
-    if(fit){
+    // A partial view may line up with an unrelated part of the old room.
+    // Also require overlap relative to the reference before moving the map.
+    if(fit&&(!this.holdStill||fit.n>=.38*ref.points.length)){
      let {u,v,a}=fit;
+     // In the USB room viewer, compare small changes to one fixed sweep
+     // while parked. Accumulating noise between adjacent sweeps otherwise
+     // rotates the map. Real slow motion builds up against the same anchor.
+     if(this.holdStill&&!this.gyro&&!this.encoder&&hypot(u,v)<.008&&abs(a)<.005){
+      this.pose=ref.pose;this.travel=ref.travel;
+      this.speed=this.yaw=0;
+      this.angleAt=this.distanceAt=time;
+      this.ref={...ref,time};
+      return;
+     }
      // Taking the absolute length of every tiny scan jitter would count
      // distance even at rest. Apply the noise floor only to LiDAR estimates.
      if(!this.encoder&&hypot(u,v)<.001)u=v=0;

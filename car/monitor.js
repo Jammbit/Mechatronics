@@ -32,7 +32,7 @@ async function openKiosk(url){
 async function startMonitor(car,{port=8080,kiosk=false,label=''}={}){
  const files=new Map([['/',['text/html',fs.readFileSync(path.join(__dirname,'Car Monitor.html'))]]]);
  files.set('/motion.js',['text/javascript',fs.readFileSync(path.join(__dirname,'motion.js'))]);
- for(const name of ['screen.css','map.js','serial.js','display.js']){
+ for(const name of ['screen.css','map.js','scan-memory.js','serial.js','display.js']){
   files.set('/monitor/'+name,[name.endsWith('.css')?'text/css':'text/javascript',
    fs.readFileSync(path.join(__dirname,'monitor',name))]);
  }

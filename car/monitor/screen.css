@@ -55,7 +55,14 @@ main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);f
 #driveMode {font-size:.9em;border-left:1px solid #475561;padding-left:.7em;color:var(--sub)}
 #coords {position:absolute;right:var(--edge);bottom:var(--edge);background:#0c151de6;padding:.2rem;white-space:pre}
 #notice {bottom:var(--edge);left:50%;transform:translateX(-50%);color:#ffc691;width:max-content;max-width:90%;text-align:center}
-body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route,.local .legend span:not(:first-child):not(:nth-child(4)){display:none}
+body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route{display:none}
+.local #savedLabel {color:var(--sea);white-space:nowrap;font-variant-numeric:tabular-nums}
+#mapMenu,#memoryDialog .actions button {border-color:#3e6869;color:#8ceadf}
+#mapMenu {margin-left:auto}
+#memoryDialog .actions {flex-wrap:wrap}
+#memoryDialog #newMap {border-color:#884f3b;color:#ffb799}
+#memoryDialog #mapMessage {color:#ffc691;margin-bottom:0}
+#memoryDialog #mapMessage:empty {display:none}
 .sources {display:flex;justify-content:space-between;color:var(--sub);font-size:.84rem;gap:.4rem;padding-top:.6rem;margin-top:.6rem;border-top:1px solid var(--line)}
 .sources b {color:var(--sea);font-weight:600}
 .local .metrics {grid-template-columns:repeat(3,1fr)}
@@ -128,6 +135,7 @@ dialog p {color:#c8d5df}
  section {padding:var(--gap) var(--edge)}
 }
 @media(max-width:740px) {
+ #mapMenu {font-size:.86rem;padding:.4rem .45rem}
  .local .metrics {grid-template-columns:repeat(2,1fr)}
  .sources {font-size:.8rem}
  .sources b {display:block}
@@ -173,6 +181,7 @@ dialog p {color:#c8d5df}
 }
 @media(max-width:520px) {
  .local .logo {display:none}
+ .local .legend>span:nth-child(4) {display:none}
 }
 @media(max-width:465px) {
  .local #scanner {font-size:.85rem;padding:.36rem .16rem}

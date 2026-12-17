@@ -120,7 +120,7 @@ class Viewer(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     files = {'/usb': ('Car Monitor.html', 'text/html'),
              '/motion.js': ('motion.js', 'text/javascript')}
-    for name in ['map.js', 'serial.js', 'screen.css', 'display.js']:
+    for name in ['map.js', 'scan-memory.js', 'serial.js', 'screen.css', 'display.js']:
         files['/monitor/' + name] = ('monitor/' + name,
                                      'text/css' if name.endswith('.css') else 'text/javascript')
 

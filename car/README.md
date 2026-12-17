@@ -18,11 +18,21 @@ This view needs Chromium with [Web Serial](https://developer.chrome.com/docs/cap
 | YDLIDAR X2 (default) | Uses the [X2 serial settings](https://github.com/YDLIDAR/ydlidar_ros2_driver/blob/master/params/X2.yaml) at 115200 baud and checks the [packet checksum](https://github.com/YDLIDAR/YDLidar-SDK/blob/master/doc/YDLidar-SDK-Communication-Protocol.md). No scan command is sent. |
 | RPLIDAR A1M8 | Uses the standard SLAMTEC USB adapter at [115200 baud](https://github.com/Slamtec/sllidar_ros2/blob/main/launch/sllidar_a1_launch.py), [controls the scanner motor with DTR](https://github.com/Slamtec/rplidar_sdk/blob/master/sdk/src/sl_lidar_driver.cpp#L905-L916) and requests [standard SCAN packets](https://bucket.download.slamtec.com/f010c72be308cdc618e91746d643278185ed02b2/LR001_SLAMTEC_rplidar_protocol_v2.2_en.pdf#page=16). |
 
-Point the scanner's zero bearing forward. It starts facing right on the map and always points up on the sweep. The map shows the latest turn and a blue trail of estimated motion since connection. Scan returns disappear after 320 ms without a fresh sweep. **Sensor inputs** shows the last complete turn and live motion inputs.
+Point the scanner's zero bearing forward. It starts facing right on the map and always points up on the sweep. The map shows live observations, confirmed surfaces and a blue trail of estimated motion. Live returns disappear after 320 ms without a fresh sweep. **Sensor inputs** shows the last complete turn and live motion inputs.
 
 If the map stays empty, wait a few seconds for the connection message. For **No USB data**, check scanner power, the data cable and the selected port. If bytes arrive without scans, disconnect and check the model and port. If the A1M8 replies without completing a turn, check that its head is spinning.
 
 If the browser cannot open the port, check that the Pi user has serial access and that no other program owns the device. If the scanner is already in use by the controller, open [its monitor](http://127.0.0.1:8080) instead. The shortcut uses `curl` to find it.
+
+### Scanner map memory
+
+Park where the scanner can see several fixed surfaces, such as the corner of a room. With either USB scanner, the amber lines should start turning teal after about two to three seconds. **Permanent** counts confirmed 10 cm map cells. Each cell retains its measured surface position so diagonal walls can be drawn at their actual angle. The small LiDAR sweep stays live.
+
+The viewer counts a cell once per tracked sweep. It needs at least 10 observations over two seconds, or seven over 1.2 seconds from positions at least 38 cm apart, with hits on at least 55% of the sweeps. A stationary object can qualify. Four separate sweeps measuring clear space through its old location can remove it. Missing returns, obstructions in front of it and uncertain tracking do not erase it. The viewer keeps up to 12,000 cells per scanner model and drops the least recently observed cells if full.
+
+Use **Map → Save map** before closing the page. The JSON file contains the confirmed surfaces and scanner position and heading at save time. Select the same model and use **Map → Load map** to restore it. For a brief disconnect on the same page, the viewer retains the confirmed map automatically. Keep the scanner in the same position and orientation when resuming. Use **New map** to reset the map, trail and starting position if the scanner moved while disconnected or the estimates drifted.
+
+These files are for the USB viewer only. They do not change the driving controller's map or commands.
 
 ### Automatic motion sources
 

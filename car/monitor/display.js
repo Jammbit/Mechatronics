@@ -9,8 +9,38 @@ let inputMessage='';
 if(!window.monitorFeed&&(location.protocol==='file:'||location.pathname==='/usb')){
  document.body.classList.add('local');
  connectScanner($('connect'),$('scanner'),message=>{inputMessage=message});
- document.querySelector('.legend span').lastChild.textContent='Current sweep';
  document.querySelector('.logo span').textContent='Scanner view';
+ $('mapMenu').onclick=()=>{
+  text('mapMessage','');
+  $('memoryDialog').showModal();
+ };
+ $('mapDone').onclick=()=>$('memoryDialog').close();
+ $('saveMap').onclick=()=>{
+  const saved=window.monitorFeed.saveMap();
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(saved)],{type:'application/json'}));
+  link.download='RC-Lab-'+saved.model+'-map.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+ };
+ $('loadMap').onclick=()=>$('mapFile').click();
+ $('mapFile').onchange=async()=>{
+  const file=$('mapFile').files[0];
+  if(!file)return;
+  $('mapFile').value='';
+  try{
+   if(file.size>2000000)throw Error('Map file is too large.');
+   const saved=JSON.parse(await file.text());
+   if(window.monitorFeed.saveMap().learned.length&&!confirm('Replace the current scanner map and trail?'))return;
+   window.monitorFeed.resetMap(saved);
+   text('mapMessage','Loaded '+file.name);
+  }catch(e){text('mapMessage',e instanceof SyntaxError?'Choose a valid JSON map.':e.message)}
+ };
+ $('newMap').onclick=()=>{
+  if(!confirm('Clear the scanner map and trail and reset the starting position?'))return;
+  window.monitorFeed.resetMap();
+  text('mapMessage','New map started.');
+ };
  if(location.pathname==='/usb')pollMotion();
 }
 
@@ -126,11 +156,14 @@ function update(r,connected){
  text('driveMode',!motionOK?'Standby':r.manual?'Manual':r.goal?'Autopilot':'Idle');
  if(r.local){
   text('driveMode','USB');
+  text('savedLabel','Permanent · '+r.learned.length);
+  text('mapStats',r.learned.length+' permanent cells · '+r.recent.length+' provisional · '+r.cleared+' cleared');
+  $('saveMap').disabled=!r.learned.length;
   text('returns',scanOK?r.cloud.length:null);
   text('usbAge',scanOK?age:null);
   text('usbSpeed',travel?r.v?.toFixed(2):null);
   warning=waiting?inputMessage:stopped?'No fresh scan · Check the '+r.model+' connection':!r.cloud.length?'No valid returns':'';
-  if(!warning&&(!rotation||!travel))warning=r.scans<2?'Waiting for a second sweep':'Motion uncertain · Need more fixed features';
+  if(!warning&&(!rotation||!travel))warning=r.scans<2?'Waiting for a second sweep':'Map paused · Need more fixed features';
   if($('packet').open){
    const h=r.hardware;
    text('motionData',[
@@ -138,8 +171,8 @@ function update(r,connected){
     'Travel     '+(labels[travel]||'Waiting'),
     h?'AS5600     '+h.encoder:'Open Start Car Monitor for Pi sensors',
     h?'Gyro       '+(h.gyro||'Unavailable'):'',
-    r.ticks!=null?'Ticks      '+r.ticks:'',
-    r.yaw!=null?'Turn rate  '+(r.yaw/DEG).toFixed(1)+' °/s':''
+    h?.ticks!=null?'Ticks      '+h.ticks:'',
+    (r.yaw??h?.gyroZ)!=null?'Turn rate  '+((r.yaw??h.gyroZ)/DEG).toFixed(1)+' °/s':''
    ].filter(Boolean).join('\n'));
   }
  }

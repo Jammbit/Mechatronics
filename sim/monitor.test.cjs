@@ -35,7 +35,7 @@ async function test(){
   const url='http://'+address+':'+port;
   const read=async()=> (await fetch(url+'/telemetry')).json();
   assert.equal(await (await fetch(url+'/live')).text(),'rc-lab-controller');
-  for(const file of ['/','/motion.js','/monitor/map.js','/monitor/serial.js','/monitor/display.js','/monitor/screen.css']){
+  for(const file of ['/','/motion.js','/monitor/map.js','/monitor/scan-memory.js','/monitor/serial.js','/monitor/display.js','/monitor/screen.css']){
    const response=await fetch(url+file);
    assert.equal(response.status,200);
    assert((await response.text()).length>0);

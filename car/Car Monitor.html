@@ -7,6 +7,7 @@
  <link rel="stylesheet" href="monitor/screen.css">
  <script src="motion.js" defer></script>
  <script src="monitor/map.js" defer></script>
+ <script src="monitor/scan-memory.js" defer></script>
  <script src="monitor/serial.js" defer></script>
  <script src="monitor/display.js" defer></script>
 </head>
@@ -50,8 +51,9 @@
   </div>
   <div id="strip">
    <div class="legend">
-    <span><i></i>Provisional</span><span><i></i>Saved</span><span><i></i>Route</span><span><i></i>Trail</span><span><i></i>Goal</span>
+    <span><i></i>Provisional</span><span><i></i><span id="savedLabel">Saved</span></span><span class="driverOnly"><i></i>Route</span><span><i></i>Trail</span><span class="driverOnly"><i></i>Goal</span>
    </div>
+   <button class="usbOnly" id="mapMenu">Map</button>
    <div id="zoom" class="seg">
     <button id="out" aria-label="Zoom out">−</button>
     <button id="in" aria-label="Zoom in">+</button>
@@ -103,6 +105,19 @@
 <dialog id="zoomed">
  <div class="row"><h2 id="detailTitle">Sensor view</h2><button id="back" class="strong">Done</button></div>
  <canvas id="detail"></canvas>
+</dialog>
+<dialog id="memoryDialog">
+ <div class="row"><h2>Scanner map</h2><button id="mapDone" class="strong">Done</button></div>
+ <p><output id="mapStats"></output></p>
+ <p>Amber surfaces turn teal after repeated observations, even while parked. Four clear sweeps through a stored surface remove it. If tracking is uncertain, learning pauses.</p>
+ <p>Save a map before closing the viewer. When loading it or reconnecting, put the scanner back at the same position and angle. Start a new map if you moved it.</p>
+ <div class="actions">
+  <button id="saveMap">Save map</button>
+  <button id="loadMap">Load map</button>
+  <input id="mapFile" type="file" accept=".json,application/json" hidden>
+  <button id="newMap">New map</button>
+ </div>
+ <p id="mapMessage" role="status"></p>
 </dialog>
 <dialog id="packet">
  <div class="row"><h2>Sensor inputs</h2><button id="close" class="strong">Done</button></div>

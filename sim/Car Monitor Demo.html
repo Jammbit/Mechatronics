@@ -62,7 +62,14 @@ main {display:grid;grid-template-columns:minmax(0,1fr) clamp(224px,27vw,450px);f
 #driveMode {font-size:.9em;border-left:1px solid #475561;padding-left:.7em;color:var(--sub)}
 #coords {position:absolute;right:var(--edge);bottom:var(--edge);background:#0c151de6;padding:.2rem;white-space:pre}
 #notice {bottom:var(--edge);left:50%;transform:translateX(-50%);color:#ffc691;width:max-content;max-width:90%;text-align:center}
-body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route,.local .legend span:not(:first-child):not(:nth-child(4)){display:none}
+body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.local #route{display:none}
+.local #savedLabel {color:var(--sea);white-space:nowrap;font-variant-numeric:tabular-nums}
+#mapMenu,#memoryDialog .actions button {border-color:#3e6869;color:#8ceadf}
+#mapMenu {margin-left:auto}
+#memoryDialog .actions {flex-wrap:wrap}
+#memoryDialog #newMap {border-color:#884f3b;color:#ffb799}
+#memoryDialog #mapMessage {color:#ffc691;margin-bottom:0}
+#memoryDialog #mapMessage:empty {display:none}
 .sources {display:flex;justify-content:space-between;color:var(--sub);font-size:.84rem;gap:.4rem;padding-top:.6rem;margin-top:.6rem;border-top:1px solid var(--line)}
 .sources b {color:var(--sea);font-weight:600}
 .local .metrics {grid-template-columns:repeat(3,1fr)}
@@ -135,6 +142,7 @@ dialog p {color:#c8d5df}
  section {padding:var(--gap) var(--edge)}
 }
 @media(max-width:740px) {
+ #mapMenu {font-size:.86rem;padding:.4rem .45rem}
  .local .metrics {grid-template-columns:repeat(2,1fr)}
  .sources {font-size:.8rem}
  .sources b {display:block}
@@ -180,6 +188,7 @@ dialog p {color:#c8d5df}
 }
 @media(max-width:520px) {
  .local .logo {display:none}
+ .local .legend>span:nth-child(4) {display:none}
 }
 @media(max-width:465px) {
  .local #scanner {font-size:.85rem;padding:.36rem .16rem}
@@ -240,8 +249,9 @@ dialog p {color:#c8d5df}
   </div>
   <div id="strip">
    <div class="legend">
-    <span><i></i>Provisional</span><span><i></i>Saved</span><span><i></i>Route</span><span><i></i>Trail</span><span><i></i>Goal</span>
+    <span><i></i>Provisional</span><span><i></i><span id="savedLabel">Saved</span></span><span class="driverOnly"><i></i>Route</span><span><i></i>Trail</span><span class="driverOnly"><i></i>Goal</span>
    </div>
+   <button class="usbOnly" id="mapMenu">Map</button>
    <div id="zoom" class="seg">
     <button id="out" aria-label="Zoom out">−</button>
     <button id="in" aria-label="Zoom in">+</button>
@@ -293,6 +303,19 @@ dialog p {color:#c8d5df}
 <dialog id="zoomed">
  <div class="row"><h2 id="detailTitle">Sensor view</h2><button id="back" class="strong">Done</button></div>
  <canvas id="detail"></canvas>
+</dialog>
+<dialog id="memoryDialog">
+ <div class="row"><h2>Scanner map</h2><button id="mapDone" class="strong">Done</button></div>
+ <p><output id="mapStats"></output></p>
+ <p>Amber surfaces turn teal after repeated observations, even while parked. Four clear sweeps through a stored surface remove it. If tracking is uncertain, learning pauses.</p>
+ <p>Save a map before closing the viewer. When loading it or reconnecting, put the scanner back at the same position and angle. Start a new map if you moved it.</p>
+ <div class="actions">
+  <button id="saveMap">Save map</button>
+  <button id="loadMap">Load map</button>
+  <input id="mapFile" type="file" accept=".json,application/json" hidden>
+  <button id="newMap">New map</button>
+ </div>
+ <p id="mapMessage" role="status"></p>
 </dialog>
 <dialog id="packet">
  <div class="row"><h2>Sensor inputs</h2><button id="close" class="strong">Done</button></div>
@@ -417,13 +440,14 @@ const Motion=(()=>{
    if(iter===9||abs(da)+hypot(du,dv)<.0002){
     if(error/n>.035)return null;
     if(!slide)[u,v]=arc(wheel+a*TRACK/2,a);
-    return {u,v,a};
+    return {u,v,a,n};
    }
   }
  }
 
  class Tracker{
-  constructor(){
+  constructor({holdStill=false}={}){
+   this.holdStill=holdStill;
    this.pose=[0,0,0];this.travel=0;this.wheel=0;
    this.encoder=this.gyro=this.ref=null;
    this.speed=this.yaw=null;
@@ -478,8 +502,20 @@ const Motion=(()=>{
     const angle=this.gyro?this.pose[2]-ref.pose[2]:null;
     const wheel=this.encoder?this.wheel-ref.wheel:null;
     const fit=align(ref.points,points,angle,wheel);
-    if(fit){
+    // A partial view may line up with an unrelated part of the old room.
+    // Also require overlap relative to the reference before moving the map.
+    if(fit&&(!this.holdStill||fit.n>=.38*ref.points.length)){
      let {u,v,a}=fit;
+     // In the USB room viewer, compare small changes to one fixed sweep
+     // while parked. Accumulating noise between adjacent sweeps otherwise
+     // rotates the map. Real slow motion builds up against the same anchor.
+     if(this.holdStill&&!this.gyro&&!this.encoder&&hypot(u,v)<.008&&abs(a)<.005){
+      this.pose=ref.pose;this.travel=ref.travel;
+      this.speed=this.yaw=0;
+      this.angleAt=this.distanceAt=time;
+      this.ref={...ref,time};
+      return;
+     }
      // Taking the absolute length of every tiny scan jitter would count
      // distance even at rest. Apply the noise floor only to LiDAR estimates.
      if(!this.encoder&&hypot(u,v)<.001)u=v=0;
@@ -1555,8 +1591,38 @@ let inputMessage='';
 if(!window.monitorFeed&&(location.protocol==='file:'||location.pathname==='/usb')){
  document.body.classList.add('local');
  connectScanner($('connect'),$('scanner'),message=>{inputMessage=message});
- document.querySelector('.legend span').lastChild.textContent='Current sweep';
  document.querySelector('.logo span').textContent='Scanner view';
+ $('mapMenu').onclick=()=>{
+  text('mapMessage','');
+  $('memoryDialog').showModal();
+ };
+ $('mapDone').onclick=()=>$('memoryDialog').close();
+ $('saveMap').onclick=()=>{
+  const saved=window.monitorFeed.saveMap();
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(saved)],{type:'application/json'}));
+  link.download='RC-Lab-'+saved.model+'-map.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+ };
+ $('loadMap').onclick=()=>$('mapFile').click();
+ $('mapFile').onchange=async()=>{
+  const file=$('mapFile').files[0];
+  if(!file)return;
+  $('mapFile').value='';
+  try{
+   if(file.size>2000000)throw Error('Map file is too large.');
+   const saved=JSON.parse(await file.text());
+   if(window.monitorFeed.saveMap().learned.length&&!confirm('Replace the current scanner map and trail?'))return;
+   window.monitorFeed.resetMap(saved);
+   text('mapMessage','Loaded '+file.name);
+  }catch(e){text('mapMessage',e instanceof SyntaxError?'Choose a valid JSON map.':e.message)}
+ };
+ $('newMap').onclick=()=>{
+  if(!confirm('Clear the scanner map and trail and reset the starting position?'))return;
+  window.monitorFeed.resetMap();
+  text('mapMessage','New map started.');
+ };
  if(location.pathname==='/usb')pollMotion();
 }
 
@@ -1672,11 +1738,14 @@ function update(r,connected){
  text('driveMode',!motionOK?'Standby':r.manual?'Manual':r.goal?'Autopilot':'Idle');
  if(r.local){
   text('driveMode','USB');
+  text('savedLabel','Permanent · '+r.learned.length);
+  text('mapStats',r.learned.length+' permanent cells · '+r.recent.length+' provisional · '+r.cleared+' cleared');
+  $('saveMap').disabled=!r.learned.length;
   text('returns',scanOK?r.cloud.length:null);
   text('usbAge',scanOK?age:null);
   text('usbSpeed',travel?r.v?.toFixed(2):null);
   warning=waiting?inputMessage:stopped?'No fresh scan · Check the '+r.model+' connection':!r.cloud.length?'No valid returns':'';
-  if(!warning&&(!rotation||!travel))warning=r.scans<2?'Waiting for a second sweep':'Motion uncertain · Need more fixed features';
+  if(!warning&&(!rotation||!travel))warning=r.scans<2?'Waiting for a second sweep':'Map paused · Need more fixed features';
   if($('packet').open){
    const h=r.hardware;
    text('motionData',[
@@ -1684,8 +1753,8 @@ function update(r,connected){
     'Travel     '+(labels[travel]||'Waiting'),
     h?'AS5600     '+h.encoder:'Open Start Car Monitor for Pi sensors',
     h?'Gyro       '+(h.gyro||'Unavailable'):'',
-    r.ticks!=null?'Ticks      '+r.ticks:'',
-    r.yaw!=null?'Turn rate  '+(r.yaw/DEG).toFixed(1)+' °/s':''
+    h?.ticks!=null?'Ticks      '+h.ticks:'',
+    (r.yaw??h?.gyroZ)!=null?'Turn rate  '+((r.yaw??h.gyroZ)/DEG).toFixed(1)+' °/s':''
    ].filter(Boolean).join('\n'));
   }
  }
