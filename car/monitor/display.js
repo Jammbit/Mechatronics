@@ -5,10 +5,12 @@ const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
 const feed=$('feed'),fp=feed.getContext('2d',{alpha:false}),speeds=[];
 const options={follow:false,zoom:1,laser:true,route:true,trail:true};
 let pilot,warning='',cameraId=null,liveCamera=false,motionOK=false,scanOK=false;
-let inputMessage='';
+let inputMessage='',usbFrame=null,usbTimer;
 if(!window.monitorFeed&&(location.protocol==='file:'||location.pathname==='/usb')){
  document.body.classList.add('local');
- connectScanner($('connect'),$('scanner'),message=>{inputMessage=message});
+ connectScanner($('connect'),$('scanner'),message=>{
+  inputMessage=message;requestUsbFrame();
+ },requestUsbFrame);
  document.querySelector('.logo span').textContent='Scanner view';
  $('mapMenu').onclick=()=>{
   $('fixedScanner').checked=window.monitorFeed.telemetry().fixed;
@@ -162,11 +164,20 @@ function update(r,connected){
   text('mapStats',r.learned.length+' permanent cells · '+r.recent.length+' provisional · '+r.cleared+' cleared');
   $('saveMap').disabled=!r.learned.length;
   text('returns',scanOK?r.cloud.length:null);
+  const hz=r.rates?.hz.toFixed(1),rate=r.rates&&round(r.rates.samplesPerSecond);
+  text('scanHz',hz);
+  text('sampleRate',rate);
   text('usbAge',scanOK?age:null);
   text('usbSpeed',travel?r.v?.toFixed(2):null);
   warning=waiting?inputMessage:stopped?'No fresh scan · Check the '+r.model+' connection':!r.cloud.length?'No valid returns':'';
   if(!warning&&(!rotation||!travel))warning=r.scans<2?'Waiting for a second sweep':'Map paused · Need more fixed features';
   if($('packet').open){
+   text('lidarRates',[
+    r.rates?rate+' samples/s · '+hz+' sweeps/s':scanOK?'Measuring…':'No fresh scan',
+    r.ratedSamples?'Rated up to '+r.ratedSamples+' samples/s · '+r.ratedHz+' Hz':'',
+    scanOK?r.cloud.length+' valid returns in the latest sweep':'',
+    'Sample rate includes zero and filtered readings.'
+   ].filter(Boolean).join('\n'));
    const h=r.hardware;
    text('motionData',[
     'Rotation   '+(labels[rotation]||'Waiting'),
@@ -237,6 +248,21 @@ function drawSensor(){
  }
 }
 
+// USB data is already local. Process every sweep in the reader and paint
+// the latest result on the next frame, coalescing backlogged USB chunks.
+// A timer keeps status and timeouts working when no new scans arrive.
+function requestUsbFrame(){
+ if(usbFrame!==null)return;
+ clearTimeout(usbTimer);
+ usbFrame=requestAnimationFrame(()=>{
+  usbFrame=null;
+  const r=window.monitorFeed.telemetry();
+  update(r,true);
+  drawSensor();
+  usbTimer=setTimeout(requestUsbFrame,scanOK?Math.max(1,321-r.sampleAgeMs):250);
+ });
+}
+
 async function poll(){
  let next=null;
  try{
@@ -250,4 +276,5 @@ async function poll(){
  setTimeout(poll,next?110:800);
 }
 window.addEventListener('resize',resize);
-resize();poll();
+resize();
+if(!document.body.classList.contains('local'))poll();

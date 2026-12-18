@@ -21,6 +21,12 @@ This view needs Chromium with [Web Serial](https://developer.chrome.com/docs/cap
 
 Point the scanner's zero bearing forward. It starts facing right on the map and always points up on the sweep. The map shows live observations, confirmed surfaces and a blue trail of estimated motion. Live returns disappear after 320 ms without a fresh sweep. **Sensor inputs** shows the last complete turn and live motion inputs.
 
+### Checking X4 Pro performance
+
+Connect the stock USB adapter and watch **Telemetry** for a few seconds. The monitor measures complete sweeps per second (Hz) and samples per second over roughly three seconds. The sample count includes readings with no return and readings flagged for interference. **Valid returns** counts just the usable distances in the latest sweep. Open **Sensor inputs** to compare the live rates with the scanner's ratings.
+
+The [X4 Pro datasheet](https://www.ydlidar.com/static/upload/file/20260615/1781510224793974.pdf#page=4) lists 5,000 samples/s and 6–12 sweeps/s. At full sampling speed, 6 Hz gives about 833 samples per turn and 12 Hz gives about 417. The monitor uses all valid X4 Pro returns and schedules a redraw when each turn arrives. The stock USB connection uses 128000 baud. Motor speed is set by the separate [M_CTR input](https://www.ydlidar.com/static/upload/file/20260615/1781510224793974.pdf#page=5), so the monitor cannot request a particular RPM over serial.
+
 If the map stays empty, wait a few seconds for the connection message. For **No USB data**, check scanner power, the data cable and the selected port. If bytes arrive without scans, disconnect and check the model and port. If the A1M8 replies without completing a turn, check that its head is spinning.
 
 If the browser cannot open the port, check that the Pi user has serial access and that no other program owns the device. If the scanner is already in use by the controller, open [its monitor](http://127.0.0.1:8080) instead. The shortcut uses `curl` to find it.

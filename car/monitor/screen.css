@@ -68,6 +68,9 @@ body:not(.local) .usbOnly,.local .driverOnly,.local .motion,.local .memory,.loca
 #memoryDialog #mapMessage:empty {display:none}
 .sources {display:flex;justify-content:space-between;color:var(--sub);font-size:.84rem;gap:.4rem;padding-top:.6rem;margin-top:.6rem;border-top:1px solid var(--line)}
 .sources b {color:var(--sea);font-weight:600}
+.scanRates {margin-top:.5rem;color:var(--sub);font-size:.88rem;white-space:nowrap}
+.scanRates b {font:1.05rem var(--mono);color:var(--sea)}
+#lidarRates {white-space:pre-wrap}
 .local .metrics {grid-template-columns:repeat(3,1fr)}
 .local .preview {display:flex}
 .local aside {grid-template-rows:minmax(0,1fr) auto}
@@ -138,6 +141,8 @@ dialog p {color:#c8d5df}
  section {padding:var(--gap) var(--edge)}
 }
 @media(max-width:740px) {
+ .scanRates {margin-top:.25rem;font-size:.78rem;gap:.2rem}
+ .scanRates b {font-size:.9rem}
  #mapMenu {font-size:.86rem;padding:.4rem .45rem}
  .local .metrics {grid-template-columns:repeat(2,1fr)}
  .sources {font-size:.8rem}

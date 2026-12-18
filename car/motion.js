@@ -22,8 +22,11 @@ const Motion=(()=>{
   const turn=angle===null,slide=wheel===null;
   const grid=new Map(),cell=.24;
   const key=(i,j)=>i+j*512;
-  for(let i=1;i<previous.length-1;i++){
-   const [x,y]=previous[i],[l,b]=previous[i-1],[r,t]=previous[i+1];
+  // Keep the spacing used to estimate a surface normal as dense scans
+  // add more points. Adjacent rays can be only millimetres apart up close.
+  const span=max(1,Math.ceil(previous.length/500));
+  for(let i=span;i<previous.length-span;i++){
+   const [x,y]=previous[i],[l,b]=previous[i-span],[r,t]=previous[i+span];
    const d=hypot(r-l,t-b);
    if(d<.008||d>.45||hypot(l-x,b-y)>.24||hypot(r-x,t-y)>.24)continue;
    const nx=(b-t)/d,ny=(r-l)/d;
@@ -123,8 +126,9 @@ const Motion=(()=>{
  }
 
  class Tracker{
-  constructor({holdStill=false}={}){
+  constructor({holdStill=false,maxPoints=500}={}){
    this.holdStill=holdStill;
+   this.maxPoints=maxPoints;
    this.pose=[0,0,0];this.travel=0;this.wheel=0;
    this.encoder=this.gyro=this.ref=null;
    this.speed=this.yaw=null;
@@ -171,7 +175,7 @@ const Motion=(()=>{
   scan(time,cloud){
    // Keep a bounded reference even while both motion sensors are present,
    // so a dropout can resume with the next turn without matching in standby.
-   const points=[],step=max(1,Math.ceil(cloud.length/500));
+   const points=[],step=max(1,Math.ceil(cloud.length/this.maxPoints));
    for(let i=0;i<cloud.length;i+=step)points.push([cloud[i][0]+LIDAR,cloud[i][1]]);
    const ref=this.ref,dt=ref?time-ref.time:0;
    this.angleAt=this.distanceAt=-Infinity;

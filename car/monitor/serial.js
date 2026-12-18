@@ -1,4 +1,5 @@
 'use strict';
+const maxYdlidarTurn=2000;
 // YDLIDAR single-channel packets, two bytes per sample. Only a complete
 // turn delimited by two start packets can replace the current display.
 function ydlidarDecoder(onScan,hasFlags){
@@ -34,7 +35,7 @@ function ydlidarDecoder(onScan,hasFlags){
      const bearing=start+arc*j/Math.max(count-1,1)+correction;
      turn.push([(bearing+360)%360,mm]);
     }
-    if(turn.length>2000)turn=null;
+    if(turn.length>maxYdlidarTurn)turn=null;
    }
    i=end;
   }
@@ -82,7 +83,8 @@ function rplidarDecoder(onScan,onDescriptor=()=>{}){
 const x2Decoder=onScan=>ydlidarDecoder(onScan,false);
 const x4ProDecoder=onScan=>ydlidarDecoder(onScan,true);
 const scannerProfiles={
- X4PRO:{baudRate:128000,motorDtr:false,decode:x4ProDecoder,inRange:mm=>mm>=120&&mm<=10000},
+ X4PRO:{baudRate:128000,motorDtr:false,decode:x4ProDecoder,inRange:mm=>mm>=120&&mm<=10000,
+  maxPoints:maxYdlidarTurn,ratedSamples:5000,ratedHz:12},
  X2:{baudRate:115200,motorDtr:true,decode:x2Decoder,inRange:mm=>mm>=120&&mm<8000},
  A1M8:{baudRate:115200,motorDtr:false,decode:rplidarDecoder,inRange:mm=>mm>=150&&mm<=12000}
 };
@@ -91,11 +93,22 @@ const scannerProfiles={
 const odometry=typeof module!=='undefined'?require('../motion.js'):Motion;
 const mapping=typeof module!=='undefined'?require('./scan-memory.js'):ScanMemory;
 function scannerFeed(model='X4PRO'){
- const {inRange}=scannerProfiles[model];
+ const {inRange,maxPoints,ratedSamples,ratedHz}=scannerProfiles[model];
  const now=()=>performance.now()/1000;
- const newTracker=()=>new odometry.Tracker({holdStill:true});
+ // The X4 Pro can deliver over 800 points per sweep at 6 Hz. Pass the
+ // entire valid sweep to matching, even at the slowest rotation speed.
+ const newTracker=()=>new odometry.Tracker({holdStill:true,maxPoints});
  let tracker=newTracker(),memory=new mapping.Memory(),trail=[],fixed=false;
  let scan=null,scans=0,cloud=[],front=null,est=[0,0,0],hardware=null,hardwareAt=-Infinity;
+ const history=[];
+ let samples=0;
+ function rates(){
+  // Count complete turns at receipt, independently of map redraws. Include
+  // no-return and interference samples in throughput, never in the map.
+  const first=history[0],elapsed=scan.time-first.time;
+  if(elapsed<1)return null;
+  return {hz:(scans-first.scans)/elapsed,samplesPerSecond:(samples-first.samples)/elapsed};
+ }
  function saveMap(){
   return {format:'rc-lab-scan-v1',model,pose:est.slice(),learned:memory.learned};
  }
@@ -119,6 +132,7 @@ function scannerFeed(model='X4PRO'){
   memory=new mapping.Memory(saved?.learned);
   est=saved?saved.pose.slice():[0,0,0];
   rebase(0);
+  history.length=0;samples=0;
   trail=[];scan=null;scans=0;cloud=[];front=null;
  }
  function motion(sample,time=now()){
@@ -127,8 +141,12 @@ function scannerFeed(model='X4PRO'){
   tracker.update({time,ticks:sample.ticks,gyroZ:sample.gyroZ});
  }
  function receive(points,time=now()){
+  if(scan&&(time<scan.time||time-scan.time>1))history.length=0;
   scan={time,points};
   scans++;front=null;
+  samples+=points.length;
+  history.push({time,scans,samples});
+  while(history.length>1&&(time-history[1].time>=3||history.length>128))history.shift();
   const local=[];
   for(const [angle,mm] of points){
    if(!inRange(mm))continue;
@@ -154,6 +172,7 @@ function scannerFeed(model='X4PRO'){
   const current=age!==null&&age<=320?cloud:[];
   const sources=fixed&&current.length?{rotation:'fixed',travel:'fixed'}:tracker.sourcesAt(time);
   return {local:true,model,fixed,est,origin:est.slice(0,2),cellSize:mapping.resolution,scans,front:current.length?front:null,
+   rates:age!==null&&age<=320?rates():null,ratedSamples,ratedHz,
    sources,travel:tracker.travel,v:sources.travel?(fixed?0:tracker.speed):undefined,yaw:sources.rotation?(fixed?0:tracker.yaw):undefined,
    ticks:sources.travel==='encoder'?tracker.encoder.ticks:undefined,hardware:time-hardwareAt<=.25?hardware:null,
    cloud:current,recent:current.length?memory.recent:[],learned:memory.learned,cleared:memory.cleared,points:[],path:[],trail,
@@ -213,7 +232,7 @@ async function readScanner(port,model,receive,report,signal){
  }
 }
 
-function connectScanner(button,selector,report){
+function connectScanner(button,selector,report,onSweep){
  let connection;
  const feeds=new Map();
  button.hidden=selector.hidden=false;
@@ -239,7 +258,11 @@ function connectScanner(button,selector,report){
    connection=new AbortController();
    report('Waiting for '+model+' scans');
    button.textContent='Disconnect';button.disabled=false;
-   await readScanner(port,model,window.monitorFeed.receive,report,connection.signal);
+   const feed=window.monitorFeed;
+   await readScanner(port,model,turn=>{
+    feed.receive(turn);
+    onSweep();
+   },report,connection.signal);
    report(model+' disconnected · Select Connect to try again');
   }catch(err){
    report(err.name==='NotFoundError'?'No port selected':err.message);

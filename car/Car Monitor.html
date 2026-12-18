@@ -83,6 +83,9 @@
   </section>
   <section class="readings">
    <div class="row"><h2>Telemetry</h2><output id="scaninfo"></output></div>
+   <div class="usbOnly row scanRates" title="Complete sweeps per second and samples received before range filtering">
+    <span><b id="scanHz">—</b> Hz</span><span><b id="sampleRate">—</b> samples/s</span>
+   </div>
    <div class="metrics">
     <div><small>Front range</small><b id="front">—</b> m</div>
     <div class="driverOnly"><small>Turn rate</small><b id="gyro">—</b> °/s</div>
@@ -124,6 +127,7 @@
 </dialog>
 <dialog id="packet">
  <div class="row"><h2>Sensor inputs</h2><button id="close" class="strong">Done</button></div>
+ <div class="usbOnly"><p>Live LiDAR throughput</p><pre id="lidarRates"></pre></div>
  <p>Motion inputs</p><pre id="motionData"></pre>
  <div class="driverOnly">
   <p>Front camera</p><pre id="cameraData"></pre>
