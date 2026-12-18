@@ -62,7 +62,7 @@ function room(angle=0){
   return [i,Math.min(2000/Math.abs(Math.cos(a)),1400/Math.abs(Math.sin(a)))];
  });
 }
-for(const model of ['X2','A1M8']){
+for(const model of ['X4PRO','X2','A1M8']){
  const f=scannerFeed(model);
  const state=t=>f.telemetry(t);
  f.receive(room(),0);
@@ -112,4 +112,4 @@ for(const model of ['X2','A1M8']){
  assert.deepEqual(m.sources,{rotation:null,travel:'encoder'});
  assert.equal(m.speed,0);
 }
-console.log('Scan-only goal, both USB models, sensor handoffs, weak geometry and reconnects passed.');
+console.log('Scan-only goal, all USB models, sensor handoffs, weak geometry and reconnects passed.');

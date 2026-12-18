@@ -1,7 +1,7 @@
 'use strict';
-// YDLIDAR X2 single-channel packets, two bytes per sample. Only a complete
+// YDLIDAR single-channel packets, two bytes per sample. Only a complete
 // turn delimited by two start packets can replace the current display.
-function x2Decoder(onScan){
+function ydlidarDecoder(onScan,hasFlags){
  let pending=new Uint8Array(),turn=null;
  return chunk=>{
   const data=new Uint8Array(pending.length+chunk.length);
@@ -26,7 +26,10 @@ function x2Decoder(onScan){
    if(turn){
     const start=(first>>1)/64,arc=((last>>1)/64-start+360)%360;
     for(let j=0;j<count;j++){
-     const mm=word(i+10+2*j)/4;
+     const sample=word(i+10+2*j);
+     // X4 Pro uses the low two bits for interference. Treat reflections
+     // (2) and ambient light (3) as missing returns. X2 uses quarter-mm.
+     const mm=hasFlags?(sample&2?0:sample>>2):sample/4;
      const correction=mm?Math.atan(21.8*(155.3-mm)/(155.3*mm))*180/Math.PI:0;
      const bearing=start+arc*j/Math.max(count-1,1)+correction;
      turn.push([(bearing+360)%360,mm]);
@@ -76,11 +79,19 @@ function rplidarDecoder(onScan,onDescriptor=()=>{}){
  };
 }
 
+const x2Decoder=onScan=>ydlidarDecoder(onScan,false);
+const x4ProDecoder=onScan=>ydlidarDecoder(onScan,true);
+const scannerProfiles={
+ X4PRO:{baudRate:128000,motorDtr:false,decode:x4ProDecoder,inRange:mm=>mm>=120&&mm<=10000},
+ X2:{baudRate:115200,motorDtr:true,decode:x2Decoder,inRange:mm=>mm>=120&&mm<8000},
+ A1M8:{baudRate:115200,motorDtr:false,decode:rplidarDecoder,inRange:mm=>mm>=150&&mm<=12000}
+};
+
 // Keep the raw sweep for inspection. Learn in the same frame as the trail.
 const odometry=typeof module!=='undefined'?require('../motion.js'):Motion;
 const mapping=typeof module!=='undefined'?require('./scan-memory.js'):ScanMemory;
-function scannerFeed(model='X2'){
- const inRange=model==='A1M8'?mm=>mm>=150&&mm<=12000:mm=>mm>=120&&mm<8000;
+function scannerFeed(model='X4PRO'){
+ const {inRange}=scannerProfiles[model];
  const now=()=>performance.now()/1000;
  const newTracker=()=>new odometry.Tracker({holdStill:true});
  let tracker=newTracker(),memory=new mapping.Memory(),trail=[],fixed=false;
@@ -152,22 +163,23 @@ function scannerFeed(model='X2'){
 }
 
 async function readScanner(port,model,receive,report,signal){
+ const profile=scannerProfiles[model];
  const a1=model==='A1M8',stop=Uint8Array.of(0xa5,0x25);
  let reader,writer,timer,received=false,descriptor=false;
  const cancel=()=>reader?.cancel().catch(()=>{});
  const onScan=turn=>{clearTimeout(timer);receive(turn)};
- const decode=a1?rplidarDecoder(onScan,()=>{descriptor=true}):x2Decoder(onScan);
+ const decode=profile.decode(onScan,()=>{descriptor=true});
  try{
-  await port.open({baudRate:115200,bufferSize:16384});
+  await port.open({baudRate:profile.baudRate,bufferSize:16384});
  }catch(err){
   if(err.name==='NetworkError')throw Error('Cannot open USB port · Close other readers and check serial permissions');
   throw err;
  }
  try{
   if(signal.aborted)return;
-  // The A1 USB adapter starts its motor with DTR low. X2 uses DTR high
-  // and streams on its own, so never send RPLIDAR commands to an X2.
-  await port.setSignals({dataTerminalReady:!a1});
+  // Both YDLIDAR models stream automatically but their adapters use
+  // opposite motor signals. Only the A1M8 needs a SCAN command.
+  await port.setSignals({dataTerminalReady:profile.motorDtr});
   if(a1){
    writer=port.writable.getWriter();
    await writer.write(stop);
@@ -196,7 +208,7 @@ async function readScanner(port,model,receive,report,signal){
    await writer.write(stop).catch(()=>{});
    writer.releaseLock();
   }
-  await port.setSignals({dataTerminalReady:a1}).catch(()=>{});
+  await port.setSignals({dataTerminalReady:!profile.motorDtr}).catch(()=>{});
   await port.close().catch(()=>{});
  }
 }
@@ -239,4 +251,4 @@ function connectScanner(button,selector,report){
  };
 }
 
-if(typeof module!=='undefined')module.exports={x2Decoder,rplidarDecoder,scannerFeed,readScanner};
+if(typeof module!=='undefined')module.exports={x2Decoder,x4ProDecoder,rplidarDecoder,scannerFeed,readScanner};

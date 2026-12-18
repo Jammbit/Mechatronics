@@ -118,7 +118,7 @@ for(const noise of [10,30,70]){
  assert(segments.every(([x,y,u,v])=>Math.abs(y-v)<1e-8&&Math.abs(x-u)>1.8));
 }
 
-for(const model of ['A1M8','X2']){
+for(const model of ['X4PRO','A1M8','X2']){
  seed=34;
  const f=scannerFeed(model);
  let r;
@@ -161,7 +161,7 @@ for(const model of ['A1M8','X2']){
  console.log(model,'slow motion, fixed scanner and release passed.');
 }
 
-for(const model of ['A1M8','X2']){
+for(const model of ['X4PRO','A1M8','X2']){
  const feed=scannerFeed(model);
  let r;
  const panel=[.5,-.2,.5,.2],closer=[.32,-.2,.32,.2];

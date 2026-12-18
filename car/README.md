@@ -6,16 +6,17 @@ The `car/` folder runs from live inputs only. Keep the folder together when copy
 
 1. Extract the project to a new folder. Open `car/` and double-click **Start Car Monitor**. If prompted, choose **Execute** or **Allow Launching**.
 2. With a running controller on port 8080, the launcher opens its map and telemetry. Otherwise it starts a local Python 3 helper for optional Pi sensors and opens the USB viewer in Chromium. The helper needs no extra packages. Opening **Car Monitor.html** directly, or running without Python, gives LiDAR-only input.
-3. For direct input, leave **YDLIDAR X2** selected or switch to **RPLIDAR A1M8**. Click **Connect**, then choose the scanner's USB adapter in the browser prompt. The monitor displays the first complete turn it receives.
+3. For direct input, leave **YDLIDAR X4 Pro** selected or switch to **YDLIDAR X2** or **RPLIDAR A1M8**. Click **Connect**, then choose the scanner's USB adapter in the browser prompt. The monitor displays the first complete turn it receives.
 4. Use **Disconnect** to stop the scanner and release the port before switching models or closing the window with **Alt+F4**.
 
 ### Direct USB input
 
-This view needs Chromium with [Web Serial](https://developer.chrome.com/docs/capabilities/serial) and access to the scanner's USB serial adapter. It runs without a Node server. Choose the model before connecting because the adapters use opposite motor signals.
+This view needs Chromium with [Web Serial](https://developer.chrome.com/docs/capabilities/serial) and access to the scanner's USB serial adapter. It runs without a Node server. Choose the model before connecting because serial speeds and motor signals vary.
 
 | Model | USB connection |
 |---|---|
-| YDLIDAR X2 (default) | Uses the [X2 serial settings](https://github.com/YDLIDAR/ydlidar_ros2_driver/blob/master/params/X2.yaml) at 115200 baud and checks the [packet checksum](https://github.com/YDLIDAR/YDLidar-SDK/blob/master/doc/YDLidar-SDK-Communication-Protocol.md). No scan command is sent. |
+| YDLIDAR X4 Pro (default) | Uses the [X4 Pro serial settings](https://github.com/YDLIDAR/ydlidar_ros2_driver/blob/master/params/X4-Pro.yaml) at 128000 baud. Streams automatically. The viewer accepts [0.12–10 m](https://github.com/YDLIDAR/YDLidar-SDK/blob/master/doc/Dataset.md) and treats [reflection and ambient light flags](https://futuranet.it/wp-content/uploads/2024/07/YDLIDAR-X4PRO-Development-manual-V1.0240124.pdf#page=6) as missing returns. |
+| YDLIDAR X2 | Uses the [X2 serial settings](https://github.com/YDLIDAR/ydlidar_ros2_driver/blob/master/params/X2.yaml) at 115200 baud and checks the [packet checksum](https://github.com/YDLIDAR/YDLidar-SDK/blob/master/doc/YDLidar-SDK-Communication-Protocol.md). No scan command is sent. |
 | RPLIDAR A1M8 | Uses the standard SLAMTEC USB adapter at [115200 baud](https://github.com/Slamtec/sllidar_ros2/blob/main/launch/sllidar_a1_launch.py), [controls the scanner motor with DTR](https://github.com/Slamtec/rplidar_sdk/blob/master/sdk/src/sl_lidar_driver.cpp#L905-L916) and requests [standard SCAN packets](https://bucket.download.slamtec.com/f010c72be308cdc618e91746d643278185ed02b2/LR001_SLAMTEC_rplidar_protocol_v2.2_en.pdf#page=16). |
 
 Point the scanner's zero bearing forward. It starts facing right on the map and always points up on the sweep. The map shows live observations, confirmed surfaces and a blue trail of estimated motion. Live returns disappear after 320 ms without a fresh sweep. **Sensor inputs** shows the last complete turn and live motion inputs.
@@ -26,7 +27,7 @@ If the browser cannot open the port, check that the Pi user has serial access an
 
 ### Scanner map memory
 
-Park where the scanner can see several fixed surfaces, such as the corner of a room. With either USB scanner, the amber lines should start turning teal after about two to three seconds. **Permanent** counts confirmed 10 cm map cells. Each cell retains its measured surface position so diagonal walls can be drawn at their actual angle. The small LiDAR sweep stays live.
+Park where the scanner can see several fixed surfaces, such as the corner of a room. The amber lines should start turning teal after about two to three seconds. **Permanent** counts confirmed 10 cm map cells. Each cell retains its measured surface position so diagonal walls can be drawn at their actual angle. The small LiDAR sweep stays live.
 
 For a stationary bench test, select **Map → Fixed scanner**. The viewer locks the current position, heading and travel while live scans continue to update the map. Both motion sources read **Fixed**. If the map already shows duplicate walls or a trail from standing still, choose **New map** to clear it and start from zero. **Turn off Fixed scanner before moving the car.** The setting applies to the selected scanner for this page session only.
 
@@ -68,7 +69,7 @@ The launcher looks for a [Linux IIO angular velocity channel](https://www.kernel
 
 ### Controller input
 
-For a persistent map, route or camera, attach the monitor to your Node.js 18+ driver. Start it once with the **same** `car` that receives your measured samples and goals. Your driver supplies scans and any optional hardware readings. The direct USB viewer does not feed the planner. Both USB scanners work in the viewer. The controller expects the calibrated X2 scan format below.
+For a persistent map, route or camera, attach the monitor to your Node.js 18+ driver. Start it once with the **same** `car` that receives your measured samples and goals. Your driver supplies scans and any optional hardware readings. The direct USB viewer does not feed the planner. The controller expects the calibrated X2 scan format below.
 
 ```js
 const {createCar} = require('./index.js');

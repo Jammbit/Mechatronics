@@ -1,11 +1,11 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {x2Decoder,rplidarDecoder,scannerFeed,readScanner}=require('../car/monitor/serial.js');
+const {x2Decoder,x4ProDecoder,rplidarDecoder,scannerFeed,readScanner}=require('../car/monitor/serial.js');
 
 // X2 single-channel start packet and a turn spanning the 360-degree wrap.
 const start=Buffer.from('AA55010153AE53AEAB540000','hex');
-function packet(first,last,distances){
- const words=[0x55aa,distances.length<<8,first*128+1,last*128+1,0,...distances.map(d=>d*4)];
+function packet(first,last,distances,flags=[]){
+ const words=[0x55aa,distances.length<<8,first*128+1,last*128+1,0,...distances.map((d,i)=>d*4+(flags[i]??0))];
  words[4]=words.reduce((a,v)=>a^v,0);
  const bytes=Buffer.alloc(2*words.length);
  words.forEach((v,i)=>bytes.writeUInt16LE(v,2*i));
@@ -24,7 +24,7 @@ assert.equal(decoded.length,1);
 assert.deepEqual(decoded[0].map(p=>p[1]),[0,1000,2000,1000]);
 assert(Math.abs(decoded[0][1][0]-351.2378)<.001);
 assert(Math.abs(decoded[0][3][0]-355.2378)<.001);
-const feed=scannerFeed();
+const feed=scannerFeed('X2');
 assert.equal(feed.telemetry().model,'X2');
 assert.equal(feed.telemetry().sampleAgeMs,null);
 assert.deepEqual(feed.telemetry().cloud,[]);
@@ -40,6 +40,27 @@ assert.equal(feed.telemetry().front,null);
 assert.equal(feed.telemetry().cloud.length,1);
 assert.equal(feed.telemetry().cloud[0][1],-.5);
 console.log('X2 framing, checksum, partial packets, angles and scanner-only telemetry passed.');
+
+// The X4 Pro starts streaming without a command. Ignore boot messages and
+// discard the damaged turn. The next complete turn covers all four flags.
+const x4Packet=packet(358,2,[1000,9000,500,600,10000],[0,1,2,3,0]);
+const x4Bytes=Buffer.concat([garbage,start,corrupt,start,x4Packet,start]);
+const x4Turns=[],readX4=x4ProDecoder(turn=>x4Turns.push(turn));
+for(const byte of x4Bytes)readX4(Uint8Array.of(byte));
+assert.equal(x4Turns.length,1);
+assert.deepEqual(x4Turns[0].map(p=>p[1]),[0,1000,9000,0,0,10000]);
+assert.equal(x4Turns[0][1][0],decoded[0][1][0]);
+const x4=scannerFeed();
+assert.equal(x4.telemetry().model,'X4PRO');
+const page=require('node:fs').readFileSync(require.resolve('../car/Car Monitor.html'),'utf8');
+assert.match(page,/<option value="X4PRO" selected>YDLIDAR X4 Pro<\/option>/);
+x4.receive(x4Turns[0]);
+assert.equal(x4.telemetry().front,1);
+assert.equal(x4.telemetry().cloud.length,3);
+x4.receive([[0,119],[1,120],[2,8000],[3,10000],[4,10001]]);
+assert.deepEqual(x4.telemetry().cloud.map(p=>p[2]),[.12,8,10]);
+assert.throws(()=>feed.resetMap(x4.saveMap()),/scanner model/);
+console.log('X4 Pro default, packet recovery, interference flags, range and map separation passed.');
 
 // A1M8 standard SCAN response. Split across every possible byte boundary,
 // including within the descriptor and between the sync and angle bits.
@@ -80,7 +101,7 @@ assert.equal(a1.telemetry().front,null);
 assert.equal(a1.telemetry().cloud.length,1);
 console.log('A1M8 framing, resynchronization, angular resolution and distances passed.');
 
-async function portTest(model,bytes,expectedEvents){
+async function portTest(model,bytes,expectedEvents,expectedTurn){
  const events=[],abort=new AbortController(),turns=[];
  const port={
   async open(settings){events.push(settings.baudRate)},
@@ -97,11 +118,12 @@ async function portTest(model,bytes,expectedEvents){
   await readScanner(port,model,turn=>{turns.push(turn);abort.abort()},assert.fail,abort.signal);
  }finally{clearTimeout(timeout)}
  assert.deepEqual(events,expectedEvents);
- assert.deepEqual(turns,[model==='X2'?decoded[0]:expected]);
+ assert.deepEqual(turns,[expectedTurn]);
 }
 async function testPorts(){
- await portTest('X2',Buffer.concat([start,scan,start]),[115200,true,false,'closed']);
- await portTest('A1M8',reply,[115200,false,'a525','a520','a525',true,'closed']);
+ await portTest('X4PRO',x4Bytes,[128000,false,true,'closed'],x4Turns[0]);
+ await portTest('X2',Buffer.concat([start,scan,start]),[115200,true,false,'closed'],decoded[0]);
+ await portTest('A1M8',reply,[115200,false,'a525','a520','a525',true,'closed'],expected);
  const busy={async open(){throw new DOMException('Port busy','NetworkError')}};
  await assert.rejects(readScanner(busy,'A1M8',assert.fail,assert.fail,new AbortController().signal),
   /Cannot open USB port/);
